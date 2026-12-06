@@ -37,7 +37,7 @@ export async function render(main, ctx) {
   async function load() {
     const params = { from: from.value, to: to.value, serviceId: svc.value, classroomId: room.value, child: child.value.trim() };
     exportLink.href = `/api/attendance/export.csv${qs(params)}`;
-    history.replaceState(null, '', `#/attendance${qs(params)}`);
+    history.replaceState(null, '', `#/staff/attendance${qs(params)}`);
     try {
       const d = await get(`/api/attendance${qs(params)}`);
       draw(d);
@@ -63,7 +63,7 @@ export async function render(main, ctx) {
           h('tbody', d.rows.map((r) => h('tr',
             h('td', fmtShortDate(r.date)),
             h('td', r.serviceName),
-            h('td', h('a', { href: `#/families/${r.familyId}` }, `${r.firstName} ${r.lastName}`)),
+            h('td', h('a', { href: `#/staff/families/${r.familyId}` }, `${r.firstName} ${r.lastName}`)),
             h('td', r.classroomName ?? 'Unassigned'),
             h('td', r.source === 'manual' ? h('span.badge', 'Added by staff') : `${fmtTime(r.checkedInAt, boot.timezone)}${r.checkedInBy ? ` · ${r.checkedInBy}` : ''}`,
               r.updatedAt ? h('span.muted.small', ' (corrected)') : null, r.note ? h('div.muted.small', r.note) : null),

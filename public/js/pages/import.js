@@ -16,7 +16,7 @@ export async function render(main, ctx) {
 
   const sheetLine = status.sheetId
     ? h('span', 'Sheet ', h('code', status.sheetId.slice(0, 12) + '…'), ' · tab ', h('code', status.sheetTab || '(first)'))
-    : h('span.warn', 'No Google Sheet connected yet', isAdmin ? [' — set it in ', h('a', { href: '#/settings' }, 'Settings'), '.'] : '. Ask an admin to connect it.');
+    : h('span.warn', 'No Google Sheet connected yet', isAdmin ? [' — set it in ', h('a', { href: '#/staff/settings' }, 'Settings'), '.'] : '. Ask an admin to connect it.');
 
   clear(main,
     h('section.page-head', h('div', h('h1', 'Import registrations'), h('p.muted', 'Bring in new Google Form submissions, review possible matches, then save.')),
@@ -161,7 +161,7 @@ export async function render(main, ctx) {
         h('tbody', history.map((r) => h('tr',
           h('td', new Date(r.processedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })),
           h('td', r.summary, h('span.muted.small.block', `${r.source === 'csv' ? 'CSV' : 'Google Sheet'} row ${r.rowNumber}${r.submittedAt ? ` · ${r.submittedAt}` : ''}`)),
-          h('td', r.familyId ? h('a', { href: `#/families/${r.familyId}` }, r.status) : r.status),
+          h('td', r.familyId ? h('a', { href: `#/staff/families/${r.familyId}` }, r.status) : r.status),
           h('td', r.processedBy ?? ''),
           isAdmin ? h('td', h('button.btn.small.ghost', {
             type: 'button', title: 'Allow this response to be imported again',

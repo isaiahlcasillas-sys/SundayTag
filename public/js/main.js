@@ -19,39 +19,45 @@ async function reloadBoot() {
 }
 
 const ROUTES = [
-  { re: /^\/checkin$/, page: checkin, nav: 'checkin' },
-  { re: /^\/roster$/, page: roster, nav: 'roster' },
-  { re: /^\/attendance$/, page: attendance, nav: 'attendance' },
-  { re: /^\/families$/, page: families, nav: 'families' },
-  { re: /^\/families\/(new|\d+)$/, page: family, nav: 'families' },
-  { re: /^\/import$/, page: importPage, nav: 'import' },
-  { re: /^\/settings$/, page: settings, nav: 'settings', admin: true },
+  { re: /^\/checkin$/, page: checkin, area: 'desk' },
+  { re: /^\/staff\/roster$/, page: roster, nav: 'roster' },
+  { re: /^\/staff\/attendance$/, page: attendance, nav: 'attendance' },
+  { re: /^\/staff\/families$/, page: families, nav: 'families' },
+  { re: /^\/staff\/families\/(new|\d+)$/, page: family, nav: 'families' },
+  { re: /^\/staff\/import$/, page: importPage, nav: 'import' },
+  { re: /^\/staff\/settings$/, page: settings, nav: 'settings', admin: true },
 ];
 
-const NAV = [
-  ['checkin', '#/checkin', 'Check-in'],
-  ['roster', '#/roster', 'Roster'],
-  ['attendance', '#/attendance', 'Attendance'],
-  ['families', '#/families', 'Families'],
-  ['import', '#/import', 'Import'],
-  ['settings', '#/settings', 'Settings', true],
+// Staff area: everything that is not the welcome-desk check-in.
+const STAFF_NAV = [
+  ['roster', '#/staff/roster', 'Roster'],
+  ['attendance', '#/staff/attendance', 'Attendance'],
+  ['families', '#/staff/families', 'Families'],
+  ['import', '#/staff/import', 'Import'],
+  ['settings', '#/staff/settings', 'Settings', true],
 ];
 
 function parseHash() {
-  const raw = location.hash.replace(/^#/, '') || '/checkin';
+  let raw = location.hash.replace(/^#/, '') || '/checkin';
+  // Older links (before the staff area existed) still work.
+  raw = raw.replace(/^\/(roster|attendance|families|import|settings)(?=$|[/?])/, '/staff/$1');
+  if (raw === '/staff') raw = '/staff/roster';
   const [path, query = ''] = raw.split('?');
   return { path, query: Object.fromEntries(new URLSearchParams(query)) };
 }
 
 async function render() {
   if (cleanup) { try { cleanup(); } catch { /* ignore */ } cleanup = null; }
+  // Dialogs belong to the page that opened them.
+  document.querySelectorAll('.modal-backdrop').forEach((m) => m.remove());
   if (!ctx.user) return renderLogin();
   const { path, query } = parseHash();
   const r = ROUTES.find((x) => x.re.test(path));
   if (!r || (r.admin && ctx.user.role !== 'admin')) { location.hash = '#/checkin'; return; }
   const params = path.match(r.re).slice(1);
-  const main = h('main#main', { tabindex: '-1' });
-  clear(appEl, header(r.nav), main);
+  const main = h(`main#main${r.area === 'desk' ? '.desk' : ''}`, { tabindex: '-1' });
+  document.body.classList.toggle('desk-mode', r.area === 'desk');
+  clear(appEl, r.area === 'desk' ? deskHeader() : staffHeader(r.nav), main);
   try {
     cleanup = (await r.page.render(main, { ...ctx, params, query })) ?? null;
   } catch (err) {
@@ -60,16 +66,29 @@ async function render() {
   }
 }
 
-function header(active) {
-  const nav = h('nav.nav', { 'aria-label': 'Main' },
-    NAV.filter(([, , , admin]) => !admin || ctx.user.role === 'admin')
+const brand = (sub) => h('div.brand', h('span.logo', { 'aria-hidden': 'true' }, 'ST'), h('div', h('strong', 'SundayTag'), h('small', sub)));
+const userMenu = () => h('div.user-menu',
+  h('button.link-btn', { type: 'button', onclick: changePassword, title: 'Change password' }, ctx.user.name),
+  h('button.btn.small', { type: 'button', onclick: logout }, 'Sign out'));
+
+/** Welcome desk: nothing but check-in, plus a way into the staff area. */
+function deskHeader() {
+  return h('header.topbar.desk-top',
+    brand(ctx.boot?.churchName ?? ''),
+    h('div.spacer'),
+    h('a.btn.small.staff-link', { href: '#/staff/roster' }, 'Staff area'),
+    userMenu());
+}
+
+function staffHeader(active) {
+  const nav = h('nav.nav', { 'aria-label': 'Staff area' },
+    STAFF_NAV.filter(([, , , admin]) => !admin || ctx.user.role === 'admin')
       .map(([key, href, label]) => h(`a${key === active ? '.active' : ''}`, { href, 'aria-current': key === active ? 'page' : null }, label)));
-  return h('header.topbar',
-    h('div.brand', h('span.logo', { 'aria-hidden': 'true' }, 'ST'), h('div', h('strong', 'SundayTag'), h('small', ctx.boot?.churchName ?? ''))),
+  return h('header.topbar.staff-top',
+    h('a.btn.small.desk-link', { href: '#/checkin' }, '← Check-in desk'),
+    brand('Staff area'),
     nav,
-    h('div.user-menu',
-      h('button.link-btn', { type: 'button', onclick: changePassword, title: 'Change password' }, ctx.user.name),
-      h('button.btn.small', { type: 'button', onclick: logout }, 'Sign out')));
+    userMenu());
 }
 
 function changePassword() {
@@ -106,8 +125,7 @@ function renderLogin(message) {
         const r = await post('/api/login', { email: email.value, password: password.value });
         ctx.user = r.user;
         await reloadBoot();
-        if (!location.hash) location.hash = '#/checkin';
-        render();
+        render(); // an empty hash already means the check-in desk; don't change it (that would render twice)
       } catch (ex) {
         err.textContent = ex.message;
       } finally {

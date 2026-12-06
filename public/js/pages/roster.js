@@ -61,7 +61,7 @@ export async function render(main, ctx) {
       h('h2', room, h('span.count-pill', String(rs.length))),
       h('ul.roster-list', rs.map((r) => h('li.roster-row',
         h('div.r-main',
-          h('a.r-name', { href: `#/families/${r.familyId}` }, `${r.firstName} ${r.lastName}`),
+          h('a.r-name', { href: `#/staff/families/${r.familyId}` }, `${r.firstName} ${r.lastName}`),
           h('div.r-meta', allergyBadge(r.allergyStatus, r.allergyDetails),
             h('span.muted', `in ${fmtTime(r.checkedInAt, boot.timezone)}`),
             r.source === 'manual' ? h('span.badge', 'Added by staff') : null,

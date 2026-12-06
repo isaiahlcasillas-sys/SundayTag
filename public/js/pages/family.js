@@ -68,7 +68,7 @@ export async function render(main, ctx) {
       const payload = { familyName: familyName.value, notes: notes.value, guardians: guardianRows.map((r) => r.value()), children: childRows.map((r) => r.value()) };
       const r = isNew ? await post('/api/families', payload) : await put(`/api/families/${fam.id}`, payload);
       toast('Family saved.', 'success');
-      if (isNew) location.hash = `#/families/${r.id}`;
+      if (isNew) location.hash = `#/staff/families/${r.id}`;
       else render(main, ctx);
     } catch (err) {
       showError(err);
@@ -86,7 +86,7 @@ export async function render(main, ctx) {
   clear(main,
     h('form.family-form', { onsubmit: save },
       h('section.page-head',
-        h('div', h('a.back', { href: '#/families' }, '← Families'), h('h1', isNew ? 'New family' : `${fam.familyName} family`)),
+        h('div', h('a.back', { href: '#/staff/families' }, '← Families'), h('h1', isNew ? 'New family' : `${fam.familyName} family`)),
         h('div.head-actions',
           !isNew && ctx.user.role === 'admin' ? h('button.btn.ghost', { type: 'button', onclick: remove }, 'Delete family') : null,
           h('button.btn.primary', { type: 'submit' }, 'Save family'))),
@@ -101,7 +101,7 @@ export async function render(main, ctx) {
     try {
       await del(`/api/families/${fam.id}`);
       toast('Family deleted.');
-      location.hash = '#/families';
+      location.hash = '#/staff/families';
     } catch (err) {
       showError(err);
     }

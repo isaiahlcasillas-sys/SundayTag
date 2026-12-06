@@ -6,7 +6,7 @@ export async function render(main) {
   const list = h('div');
   const count = h('span.muted');
   clear(main,
-    h('section.page-head', h('div', h('h1', 'Families'), count), h('a.btn.primary', { href: '#/families/new' }, '+ New family')),
+    h('section.page-head', h('div', h('h1', 'Families'), count), h('a.btn.primary', { href: '#/staff/families/new' }, '+ New family')),
     h('div.search-row', q),
     list);
 
@@ -20,8 +20,8 @@ export async function render(main) {
       }
       clear(list, h('div.card.table-wrap', h('table.table',
         h('thead', h('tr', h('th', 'Family'), h('th', 'Guardians'), h('th', 'Children'))),
-        h('tbody', d.families.map((f) => h('tr.clickable', { onclick: () => { location.hash = `#/families/${f.id}`; } },
-          h('td', h('a', { href: `#/families/${f.id}` }, f.familyName)),
+        h('tbody', d.families.map((f) => h('tr.clickable', { onclick: () => { location.hash = `#/staff/families/${f.id}`; } },
+          h('td', h('a', { href: `#/staff/families/${f.id}` }, f.familyName)),
           h('td', f.guardians.map((g) => h('div', fullName(g), g.phone ? h('span.muted', ` · ${g.phone}`) : null))),
           h('td', f.children.filter((c) => c.active).map((c) => h('div.child-line', `${c.firstName} `, h('span.badge.room', c.classroomName ?? 'No classroom'), ' ', allergyBadge(c.allergyStatus, c.allergyDetails))))))))));
     } catch (err) {

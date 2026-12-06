@@ -1,0 +1,270 @@
+// Full volunteer workflow in a real browser:
+// import a family with two children from the (mock) Google Sheet, check both in, print two labels,
+// reprint one, and confirm the service headcount is still two.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { startMockGoogle, startApp, client } from './helpers.js';
+import { HEADERS, RIVERA, RIVERA_UPDATE } from './fixtures/sample-sheet.js';
+
+// Loaded with require so a globally installed Playwright (NODE_PATH) also works.
+const { chromium, devices } = createRequire(import.meta.url)('playwright');
+
+const OUT = path.resolve(import.meta.dirname, '..', 'test-output');
+fs.mkdirSync(OUT, { recursive: true });
+const shot = (page, name) => page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: false });
+
+let google;
+let app;
+let browser;
+let page;
+let api;
+
+const PRINT_STUB = () => {
+  window.__prints = [];
+  window.print = () => {
+    window.__prints.push({
+      bodyClass: document.body.className,
+      pageRule: document.getElementById('label-page-size')?.textContent ?? '',
+      labels: [...document.querySelectorAll('#print-root .label')].map((l) => ({ id: l.dataset.attendanceId, text: l.textContent })),
+    });
+  };
+};
+
+before(async () => {
+  google = await startMockGoogle([HEADERS, RIVERA]);
+  app = await startApp({ GOOGLE_SERVICE_ACCOUNT_JSON: google.keyJson, SHEETS_API_BASE: google.base });
+  api = client(app.base);
+  assert.equal((await api.login()).status, 200);
+  const s = await api.put('/api/settings', {
+    googleSheetId: 'https://docs.google.com/spreadsheets/d/test-sheet-1234567890/edit#gid=0',
+    googleSheetTab: 'Form Responses 1',
+    registrationFormUrl: 'https://forms.gle/example-registration',
+  });
+  assert.equal(s.status, 200, JSON.stringify(s.data));
+  browser = await chromium.launch();
+  page = await browser.newPage({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 2 });
+  page.setDefaultTimeout(8000);
+  page.on('pageerror', (e) => console.error('pageerror:', e.message));
+  await page.addInitScript(PRINT_STUB);
+});
+
+after(async () => {
+  await browser?.close();
+  await app?.stop();
+  await google?.close();
+});
+
+test('staff must sign in before seeing family or attendance data', async () => {
+  const anon = client(app.base);
+  for (const url of ['/api/families?q=Rivera', '/api/roster', '/api/attendance', '/api/bootstrap', '/api/import/status', '/api/labels?ids=1']) {
+    assert.equal((await anon.get(url)).status, 401, url);
+  }
+  await page.goto(app.base);
+  await page.getByRole('button', { name: 'Sign in' }).waitFor();
+  assert.equal(await page.locator('.family').count(), 0);
+  await shot(page, '00-sign-in');
+  await page.getByLabel('Email').fill('admin@example.org');
+  await page.getByLabel('Password').fill('test-password-123');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('heading', { name: 'Check-in' }).waitFor();
+  // Registration form link is on the check-in screen.
+  assert.equal(await page.locator('a.reg-link').getAttribute('href'), 'https://forms.gle/example-registration');
+});
+
+test('import a family with two children from the Google Sheet', async () => {
+  await page.goto(`${app.base}/#/import`);
+  await page.getByRole('button', { name: 'Check for new responses' }).click();
+  const card = page.locator('.proposal');
+  await card.first().waitFor();
+  assert.equal(await card.count(), 1);
+  assert.match(await card.innerText(), /Maria Rivera/);
+  assert.match(await card.innerText(), /\(512\) 555-0142/);
+  assert.match(await card.innerText(), /Allergy: Peanuts and tree nuts/);
+  assert.match(await card.innerText(), /No known allergies/);
+  assert.ok(await card.getByRole('radio', { name: /Create a new family/ }).isChecked());
+  await shot(page, '01-import-preview');
+  await page.getByRole('button', { name: 'Save decisions' }).click();
+  await page.locator('#toast', { hasText: 'Saved: 1 new' }).waitFor();
+  assert.equal(google.state.tokenRequests, 1, 'server obtained a Google token with the service account');
+
+  const fam = (await api.get('/api/families?q=Rivera')).data.families;
+  assert.equal(fam.length, 1);
+  assert.deepEqual(fam[0].children.map((c) => [c.firstName, c.lastName, c.classroomName, c.allergyStatus]), [
+    ['Sofia', 'Rivera', 'Elementary K–2', 'has'],
+    ['Mateo', 'Rivera', 'Preschool', 'none'],
+  ]);
+  assert.equal(fam[0].guardians.length, 2);
+
+  // Checking again finds nothing new: the response is tracked as imported.
+  await page.getByRole('button', { name: 'Check for new responses' }).click();
+  await page.getByText('No new responses to import.').waitFor();
+  assert.match(await page.locator('.preview').innerText(), /1 already imported/);
+});
+
+test('check in both children together and print two name tags', async () => {
+  await page.goto(`${app.base}/#/checkin`);
+  await page.getByRole('radio', { name: /9:00 Traditional/ }).click();
+  await page.getByRole('searchbox', { name: 'Search families' }).fill('0142'); // last digits of a phone number
+  const fam = page.locator('.family.open');
+  await fam.waitFor();
+  assert.match(await fam.innerText(), /\(512\) 555-0142/, 'staff view shows phone numbers');
+  assert.match(await fam.innerText(), /Allergy: Peanuts and tree nuts/, 'staff view shows allergy details');
+  await shot(page, '02-checkin-family');
+
+  await page.getByRole('button', { name: 'Check in 2 for 9:00 Traditional & print' }).click();
+  const preview = page.locator('.modal .label-preview .label');
+  await preview.first().waitFor();
+  assert.equal(await preview.count(), 2, 'label preview shows two tags');
+  await shot(page, '03-label-preview');
+  await page.getByRole('button', { name: 'Print 2 tags' }).click();
+  await page.locator('#toast', { hasText: 'Tags sent to printer.' }).waitFor();
+
+  const prints = await page.evaluate(() => window.__prints);
+  assert.equal(prints.length, 1);
+  assert.equal(prints[0].labels.length, 2, 'two labels printed');
+  assert.match(prints[0].bodyClass, /printing-labels/);
+  assert.match(prints[0].pageRule, /size: 3\.5in 1\.125in/);
+  const [sofia, mateo] = prints[0].labels;
+  assert.match(sofia.text, /Sofia/);
+  assert.match(sofia.text, /Elementary K–2/);
+  assert.match(sofia.text, /ALLERGY\s*ALERT/);
+  assert.match(mateo.text, /Mateo/);
+  assert.match(mateo.text, /Preschool/);
+  assert.doesNotMatch(mateo.text, /ALLERGY/);
+  for (const l of prints[0].labels) {
+    assert.doesNotMatch(l.text, /555|Peanut|nuts/i, 'no phone numbers or allergy details on tags');
+  }
+
+  // Render the actual print output to PDF: one label-sized page per child.
+  await page.evaluate(() => document.body.classList.add('printing-labels'));
+  const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true, path: path.join(OUT, 'printed-labels.pdf') });
+  await page.evaluate(() => document.body.classList.remove('printing-labels'));
+  const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+  assert.equal(pages, 2, 'print output has two label pages');
+});
+
+test('reprint one tag from the existing check-in record', async () => {
+  await page.getByRole('searchbox', { name: 'Search families' }).fill('Rivera');
+  const sofiaRow = page.locator('li.child', { hasText: 'Sofia Rivera' });
+  await sofiaRow.getByRole('button', { name: 'Reprint tag' }).click();
+  await page.getByRole('heading', { name: 'Reprint name tag' }).waitFor();
+  assert.equal(await page.locator('.modal .label-preview .label').count(), 1);
+  await page.getByRole('button', { name: 'Print tag', exact: true }).click();
+  await page.locator('#toast', { hasText: 'Tag sent to printer.' }).waitFor();
+  const prints = await page.evaluate(() => window.__prints);
+  assert.equal(prints.length, 2);
+  assert.equal(prints[1].labels.length, 1);
+  assert.match(prints[1].labels[0].text, /Sofia/);
+  // Both children show as checked in; no new check-in was made.
+  assert.equal(await page.locator('li.child.done').count(), 2);
+});
+
+test('service headcount is still two', async () => {
+  // A second check-in attempt for the same child and service does not add a row.
+  const today = (await api.get('/api/bootstrap')).data;
+  const svc = today.services.find((s) => s.name === '9:00 Traditional');
+  const fam = (await api.get('/api/families?q=Rivera')).data.families[0];
+  const again = await api.post('/api/checkins', { serviceId: svc.id, childIds: fam.children.map((c) => c.id) });
+  assert.ok(again.data.results.every((r) => r.alreadyCheckedIn));
+
+  await page.goto(`${app.base}/#/roster`);
+  await page.getByRole('radio', { name: /9:00 Traditional/ }).click();
+  await page.locator('[data-testid=headcount] .big-number', { hasText: '2' }).waitFor();
+  assert.equal(await page.locator('[data-testid=headcount] .big-number').innerText(), '2');
+  assert.equal(await page.locator('.roster-row').count(), 2);
+  await shot(page, '04-roster');
+
+  const roster = (await api.get(`/api/roster?serviceId=${svc.id}`)).data;
+  const counts = roster.headcounts.find((h) => h.serviceId === svc.id);
+  assert.equal(counts.count, 2);
+  const prints = Object.fromEntries(roster.rows.map((r) => [r.firstName, r.printCount]));
+  assert.deepEqual(prints, { Sofia: 2, Mateo: 1 }, 'three tags printed (2 + 1 reprint) for two check-ins');
+  assert.equal(roster.headcounts.find((h) => h.serviceName === '11:00 Modern').count, 0);
+});
+
+test('returning family: review phone and allergy changes before saving', async () => {
+  google.state.values = [HEADERS, RIVERA, RIVERA_UPDATE];
+  await page.goto(`${app.base}/#/import`);
+  await page.getByRole('button', { name: 'Check for new responses' }).click();
+  const card = page.locator('.proposal');
+  await card.first().waitFor();
+  assert.equal(await card.count(), 1, 'only the new response is offered');
+  assert.ok(await card.getByRole('radio', { name: /Update the Rivera family/ }).isChecked());
+  const changes = await card.locator('.change-list').innerText();
+  assert.match(changes, /Phone for Maria Rivera[\s\S]*\(512\) 555-0142[\s\S]*\(512\) 555-0177/);
+  assert.match(changes, /Allergies for Mateo[\s\S]*No known allergies[\s\S]*Allergy: Dairy/);
+  assert.match(changes, /Add child Lucia Rivera/);
+  assert.equal(await card.locator('.change-list li.review').count(), 2, 'phone and allergy changes flagged for review');
+  await card.locator('.change-list').scrollIntoViewIfNeeded();
+  await shot(page, '05-import-returning-family');
+  await page.getByRole('button', { name: 'Save decisions' }).click();
+  await page.locator('#toast', { hasText: '1 updated' }).waitFor();
+
+  const fam = (await api.get('/api/families?q=Rivera')).data.families[0];
+  assert.equal(fam.guardians.find((g) => g.firstName === 'Maria').phone, '(512) 555-0177');
+  assert.ok(fam.guardians.find((g) => g.firstName === 'Daniel'), 'guardian not on the new response is kept');
+  const mateo = fam.children.find((c) => c.firstName === 'Mateo');
+  assert.deepEqual([mateo.allergyStatus, mateo.allergyDetails], ['has', 'Dairy']);
+  const lucia = fam.children.find((c) => c.firstName === 'Lucia');
+  assert.deepEqual([lucia.classroomName, lucia.allergyStatus], ['Nursery', 'unknown'], 'blank allergy answer = information not provided');
+
+  const hist = (await api.get('/api/import/history')).data.history;
+  assert.deepEqual(hist.map((h) => h.status).sort(), ['created', 'merged']);
+});
+
+test('admins can add and correct past check-ins; volunteers cannot', async () => {
+  const boot = (await api.get('/api/bootstrap')).data;
+  const [svc9, svc11] = boot.services;
+  const fam = (await api.get('/api/families?q=Rivera')).data.families[0];
+  const sofia = fam.children.find((c) => c.firstName === 'Sofia');
+  const lastWeek = new Date(`${boot.today}T12:00:00Z`);
+  lastWeek.setUTCDate(lastWeek.getUTCDate() - 7);
+  const lw = lastWeek.toISOString().slice(0, 10);
+
+  const add = await api.post('/api/attendance', { childIds: [sofia.id], date: lw, serviceId: svc11.id, note: 'Paper sign-in sheet' });
+  assert.equal(add.status, 200, JSON.stringify(add.data));
+  const id = add.data.results[0].attendanceId;
+  // Fix a mistake: it was actually the 9:00 service.
+  assert.equal((await api.patch(`/api/attendance/${id}`, { serviceId: svc9.id, note: 'Moved to 9:00' })).status, 200);
+  const found = (await api.get(`/api/attendance?from=${lw}&to=${lw}&child=Sofia`)).data;
+  assert.equal(found.total, 1);
+  assert.equal(found.rows[0].serviceName, '9:00 Traditional');
+  assert.equal((await api.post('/api/attendance', { childIds: [sofia.id], date: '2999-01-01', serviceId: svc9.id })).status, 400, 'no future dates');
+
+  // Today's headcount is unaffected by the past entry.
+  assert.equal((await api.get(`/api/roster?serviceId=${svc9.id}`)).data.headcounts.find((h) => h.serviceId === svc9.id).count, 2);
+
+  assert.equal((await api.post('/api/users', { name: 'Val Volunteer', email: 'val@example.org', role: 'volunteer', password: 'volunteer-pass-1' })).status, 200);
+  const vol = client(app.base);
+  assert.equal((await vol.login('val@example.org', 'volunteer-pass-1')).status, 200);
+  assert.equal((await vol.post('/api/attendance', { childIds: [sofia.id], date: lw, serviceId: svc11.id })).status, 403);
+  assert.equal((await vol.patch(`/api/attendance/${id}`, { note: 'x' })).status, 403);
+  assert.equal((await vol.del(`/api/attendance/${id}`)).status, 403);
+  assert.equal((await vol.get('/api/settings')).status, 403);
+  assert.equal((await vol.get('/api/families?q=Rivera')).status, 200, 'volunteers can search families');
+
+  await page.goto(`${app.base}/#/attendance?from=${lw}&to=${boot.today}`);
+  await page.locator('.table-wrap table tbody tr').first().waitFor();
+  assert.equal(await page.locator('.table-wrap table tbody tr').count(), 3, '2 today + 1 past check-in');
+  await shot(page, '06-attendance-history');
+});
+
+test('responsive check-in screen on tablet and phone', async () => {
+  for (const [name, device] of [['07-tablet', devices['iPad (gen 7)']], ['08-phone', devices['iPhone 13']]]) {
+    const ctx = await browser.newContext({ ...device });
+    const p = await ctx.newPage();
+    await p.goto(app.base);
+    await p.getByLabel('Email').fill('admin@example.org');
+    await p.getByLabel('Password').fill('test-password-123');
+    await p.getByRole('button', { name: 'Sign in' }).click();
+    await p.getByRole('searchbox', { name: 'Search families' }).fill('Lucia');
+    await p.locator('.family.open').waitFor();
+    const overflow = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(overflow <= 1, `${name}: no horizontal scrolling (overflow ${overflow}px)`);
+    await p.screenshot({ path: path.join(OUT, `${name}.png`) });
+    await ctx.close();
+  }
+});

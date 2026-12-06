@@ -1,0 +1,64 @@
+# SundayTag
+
+SundayTag is the kids' check-in, name-tag and attendance app for **Lake Travis United Methodist Church**. Volunteers use it at the welcome desk on a laptop, tablet or phone.
+
+- **Check-in.** Search by a child's name, a parent or guardian's name, or a phone number. Pick the service (9:00 Traditional or 11:00 Modern), tick the children who are present and check them in together. The date is the church's local date (America/Chicago).
+- **Name tags.** The browser prints one tag per child, after a preview. A tag shows the child's name, classroom, service and date, plus an **ALLERGY ALERT** box when allergies are recorded. Phone numbers and allergy details never appear on a tag; they show only in the signed-in staff view. Label size is configurable. Any tag can be reprinted from its check-in record. A child counts once per service, enforced by the database.
+- **Attendance.** There is a live roster with a headcount per service and per classroom. Staff can look up attendance by date range, service, classroom or child, and export it to CSV. Admins can add past check-ins (for example from paper sheets) and correct or delete wrong ones; every change goes to the audit log. Volunteers can only undo or fix today's check-ins.
+- **Families.** A family has one or more children and one or more guardians, and each guardian has a name and phone number. Each child has a classroom or age group and an allergy field with three states: *Information not provided*, *No known allergies* and *Has allergies* (with details).
+- **Google Form import.** Signed-in staff pull new responses from the response sheet. The server reads it with a service account, so credentials stay on the server. The field mapping is configurable and can be auto-filled from the column names. Staff preview each new response with possible matches to existing families, then choose to create a family, update a match, skip, or decide later. Changes to a returning family's phone numbers or allergies are flagged for review and applied only if left ticked. Processed responses are tracked so they are never imported twice. Uploading a CSV download of the sheet also works.
+- **Staff access.** Every family, phone, allergy and attendance endpoint requires sign-in. There are two roles, *volunteer* and *admin*.
+
+![Check-in](docs/screenshots/02-checkin-family.png)
+![Label preview](docs/screenshots/03-label-preview.png)
+
+## Running it
+
+You need Node.js 22.13 or newer. There are no npm dependencies; the database is SQLite through the built-in `node:sqlite` module.
+
+```bash
+ADMIN_EMAIL=you@ltumc.org ADMIN_PASSWORD='choose-a-long-password' npm start
+```
+
+That creates the first admin on first run. Then open http://localhost:3000. You can also add users afterwards:
+
+```bash
+npm run create-user -- --email someone@ltumc.org --name "Someone" --role volunteer
+```
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` / `HOST` | `3000` / `0.0.0.0` | Where to listen |
+| `DB_PATH` | `data/sundaytag.db` | SQLite database file (back this up) |
+| `COOKIE_SECURE` | unset | Set to `1` when served over HTTPS (recommended) |
+| `GOOGLE_SERVICE_ACCOUNT_FILE` | unset | Path to the service-account JSON key (keep it outside the repo) |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | unset | Alternative: the key JSON itself |
+
+In production, put SundayTag behind HTTPS (a reverse proxy such as Caddy or nginx) and set `COOKIE_SECURE=1`.
+
+### Connecting the Google Form
+
+1. In Google Cloud, create a service account, enable the **Google Sheets API** and download a JSON key. Put the key on the server and point `GOOGLE_SERVICE_ACCOUNT_FILE` at it.
+2. Open the form's response spreadsheet and **share** it with the service account's email address as a Viewer.
+3. In SundayTag, go to **Settings** and paste the sheet link, the tab name (usually `Form Responses 1`) and the public registration form link (it appears on the check-in screen).
+4. Go to **Import → Field mapping** and click **Load columns from Google Sheet**. Accept the auto-fill, adjust as needed, and save. A form question can map to a first name and last name, or to one "full name" column. The allergy mapping takes either a details question, or a yes/no question plus a details question. A blank allergy answer becomes *Information not provided*.
+
+### Printing labels
+
+Printing uses the browser's print dialog. Each tag is one page sized to the label (default 3½″ × 1⅛″, Dymo 30252), and you can change the size under **Settings → Name tag labels**. In the print dialog, choose the label printer, set margins to **None** and scale to **100%**. Chrome and Edge remember these settings per printer.
+
+## Tests
+
+```bash
+npm test
+```
+
+The browser tests need Playwright (`npm i -D playwright && npx playwright install chromium`). They run against a fresh database and a mock Google OAuth and Sheets server that checks the service-account signature. The workflow test does the following:
+
+1. Imports a family with two children from the sheet.
+2. Checks both children in to 9:00 Traditional.
+3. Prints two labels and renders them to PDF to confirm two label-sized pages.
+4. Reprints one label.
+5. Confirms the service headcount is still **2** (and that 3 tags were printed).
+
+It also covers a returning family's phone and allergy changes, past-check-in corrections, role restrictions, and the tablet and phone layouts. Screenshots go to `test-output/`.

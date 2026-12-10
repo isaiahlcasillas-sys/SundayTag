@@ -1,0 +1,69 @@
+SUNDAYTAG — SETTING IT UP ON THE CHURCH COMPUTER
+================================================
+
+SundayTag runs on one church computer. The welcome-desk tablets, laptops and
+phones open it in their web browser (Safari, Chrome, Edge). They don't install
+anything.
+
+
+1. ONE-TIME SETUP (about 10 minutes)
+------------------------------------
+
+a) Unzip this folder somewhere permanent, for example Documents\SundayTag.
+   (Don't run it from inside the zip file or the Downloads folder.)
+
+b) Double-click  "Start SundayTag (Windows).bat"
+   (on a Mac: "Start SundayTag (Mac).command"; if the Mac refuses to open it,
+   right-click it, choose Open, then Open again).
+
+   - If Node.js isn't installed, the download page opens. Choose the "LTS"
+     version, install it with the default options, then double-click the
+     start file again.
+   - Windows may ask whether to allow Node.js on networks. Tick "Private
+     networks" and click Allow. This lets the tablets reach SundayTag.
+
+c) A black window appears, and then the browser opens SundayTag.
+   The first time, it asks you to create the administrator account.
+   Write the password down somewhere safe.
+
+d) You land on Settings. Check the label size and paste in the link to your
+   registration form. Under "Staff accounts", add an account for each
+   volunteer.
+
+
+2. EVERY SUNDAY
+---------------
+
+a) Turn on the church computer and double-click the start file.
+   Leave the black window open (you can minimize it).
+   Closing that window stops SundayTag.
+
+b) The black window shows a line like
+      On tablets/phones (Wi-Fi): http://192.168.1.23:3000
+   Type that address into the browser on each tablet or phone. They must be
+   on the SAME Wi-Fi network as the church computer. Add a bookmark, or on
+   iPad tap Share > Add to Home Screen.
+
+c) Volunteers sign in, pick the service, search for the family, tap the
+   children who are here, and tap "Check In & Print".
+
+
+3. GOOD TO KNOW
+---------------
+
+- Set the church computer so it doesn't go to sleep during services
+  (Windows: Settings > System > Power > Sleep: Never while plugged in).
+- If the tablets suddenly can't connect, look at the black window: the
+  address may have changed after a restart. Use the new one.
+  (Your IT person can give the computer a fixed address so this never
+  happens.)
+- If the tablets can't connect at all, the Wi-Fi may be a "guest" network
+  that keeps devices apart. Use the staff Wi-Fi instead.
+- All family records and attendance are saved in the "data" folder next to
+  this file. Copy that folder to a USB stick or cloud drive regularly. It
+  holds the children's information, so keep the copy private.
+- To start SundayTag automatically when Windows starts: press Windows+R,
+  type  shell:startup  and press Enter, then put a shortcut to
+  "Start SundayTag (Windows).bat" in the folder that opens.
+- Printing: in the print dialog choose the label printer, margins "None",
+  scale 100%. Do one test print before the first Sunday.

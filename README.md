@@ -13,7 +13,11 @@ SundayTag is the kids' check-in, name-tag and attendance app for **Lake Travis U
 ![Check-in desk](docs/screenshots/02-checkin-family.png)
 ![Confirmation with reprint](docs/screenshots/03-confirmation.png)
 
-## Running it
+## Running it on a church computer (no technical setup)
+
+Download the ready-made zip, unzip it, and double-click **Start SundayTag (Windows).bat** (or **Start SundayTag (Mac).command**). The first run creates the admin account in the browser, and the window shows the address that tablets and phones on the same Wi-Fi should open. See [START-HERE.txt](START-HERE.txt) for the step-by-step guide.
+
+## Running it from the command line
 
 You need Node.js 22.13 or newer. There are no npm dependencies; the database is SQLite through the built-in `node:sqlite` module.
 

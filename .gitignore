@@ -7,3 +7,4 @@ secrets/
 *.key.json
 .env
 test-output/
+SundayTag.zip

@@ -50,7 +50,7 @@ async function render() {
   if (cleanup) { try { cleanup(); } catch { /* ignore */ } cleanup = null; }
   // Dialogs belong to the page that opened them.
   document.querySelectorAll('.modal-backdrop').forEach((m) => m.remove());
-  if (!ctx.user) return renderLogin();
+  if (!ctx.user) return ctx.needsSetup ? renderSetup() : renderLogin();
   const { path, query } = parseHash();
   const r = ROUTES.find((x) => x.re.test(path));
   if (!r || (r.admin && ctx.user.role !== 'admin')) { location.hash = '#/checkin'; return; }
@@ -111,6 +111,37 @@ async function logout() {
   render();
 }
 
+function renderSetup() {
+  const name = h('input', { type: 'text', name: 'name', autocomplete: 'name', required: true });
+  const email = h('input', { type: 'email', name: 'email', autocomplete: 'username', required: true });
+  const password = h('input', { type: 'password', name: 'password', autocomplete: 'new-password', minlength: 10, required: true });
+  const err = h('p.error', { role: 'alert' });
+  const form = h('form.login-card', {
+    onsubmit: async (e) => {
+      e.preventDefault();
+      err.textContent = '';
+      try {
+        const r = await post('/api/setup', { name: name.value, email: email.value, password: password.value });
+        ctx.user = r.user;
+        ctx.needsSetup = false;
+        await reloadBoot();
+        location.hash = '#/staff/settings';
+      } catch (ex) {
+        err.textContent = ex.message;
+      }
+    },
+  },
+  h('div.brand.big', h('span.logo', 'ST'), h('div', h('strong', 'Welcome to SundayTag'), h('small', 'First-time setup'))),
+  h('p', 'Create the administrator account. You’ll use it to add volunteers and change settings.'),
+  field('Your name', name),
+  field('Email', email),
+  field('Password', password, 'At least 10 characters. Write it down somewhere safe.'),
+  err,
+  h('button.btn.primary.block', { type: 'submit' }, 'Create account & continue'));
+  clear(appEl, h('div.login-wrap', form));
+  name.focus();
+}
+
 function renderLogin(message) {
   const email = h('input', { type: 'email', name: 'email', autocomplete: 'username', required: true });
   const password = h('input', { type: 'password', name: 'password', autocomplete: 'current-password', required: true });
@@ -156,6 +187,7 @@ window.addEventListener('hashchange', render);
   try {
     const me = await get('/api/me');
     ctx.churchName = me.churchName;
+    ctx.needsSetup = me.needsSetup;
     ctx.user = me.user;
     if (ctx.user) await reloadBoot();
   } catch (err) {

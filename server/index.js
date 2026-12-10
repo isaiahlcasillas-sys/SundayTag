@@ -1,6 +1,7 @@
 import { openDb } from './db.js';
 import { createApp } from './app.js';
 import { hashPassword, validatePassword } from './auth.js';
+import os from 'node:os';
 import { googleStatus } from './google.js';
 
 const dbPath = process.env.DB_PATH || 'data/sundaytag.db';
@@ -15,7 +16,7 @@ if (db.prepare('SELECT COUNT(*) AS n FROM users').get().n === 0) {
       .run(ADMIN_EMAIL.toLowerCase(), ADMIN_NAME || 'Administrator', hashPassword(ADMIN_PASSWORD));
     console.log(`Created admin user ${ADMIN_EMAIL}.`);
   } else {
-    console.warn('No staff accounts yet. Run `npm run create-user -- --email you@example.org --name "Your Name" --role admin`.');
+    console.log('No staff accounts yet: open SundayTag in a browser on THIS computer to create the admin account.');
   }
 }
 
@@ -24,7 +25,17 @@ const host = process.env.HOST || '0.0.0.0';
 const server = createApp(db, { secureCookies: process.env.COOKIE_SECURE === '1' });
 server.listen(port, host, () => {
   const g = googleStatus();
-  console.log(`SundayTag running at http://${host === '0.0.0.0' ? 'localhost' : host}:${port} (database: ${dbPath})`);
+  console.log('');
+  console.log('  SundayTag is running. Keep this window open during check-in.');
+  console.log('');
+  console.log(`  On this computer:          http://localhost:${port}`);
+  if (host === '0.0.0.0') {
+    const lan = Object.values(os.networkInterfaces()).flat()
+      .filter((a) => a && a.family === 'IPv4' && !a.internal).map((a) => a.address);
+    for (const ip of lan) console.log(`  On tablets/phones (Wi-Fi): http://${ip}:${port}`);
+  }
+  console.log('');
+  console.log(`  Data is saved in: ${dbPath}  (back up this folder regularly)`);
   console.log(g.configured ? `Google Sheets import: service account ${g.serviceAccountEmail}` : 'Google Sheets import: not configured (CSV upload still works).');
 });
 

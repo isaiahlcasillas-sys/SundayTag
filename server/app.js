@@ -71,7 +71,30 @@ export function createApp(db, { secureCookies = false } = {}) {
     return {
       user: user ? { id: user.id, name: user.name, email: user.email, role: user.role } : null,
       churchName: s.church_name,
+      needsSetup: !user && db.prepare('SELECT COUNT(*) AS n FROM users').get().n === 0,
     };
+  });
+
+  // First run: create the first admin from a browser on the computer running SundayTag.
+  // Only allowed while there are no accounts, and only from that computer itself (not over Wi-Fi).
+  route('POST', '/api/setup', 'public', ({ body, req, res }) => {
+    const remote = req.socket.remoteAddress ?? '';
+    if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remote)) {
+      throw new HttpError(403, 'Finish setup on the computer that runs SundayTag (open http://localhost:3000 there).');
+    }
+    const email = str(body.email, 200).toLowerCase();
+    const name = str(body.name, 100);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Enter a valid email address.');
+    if (!name) throw new HttpError(400, 'Enter your name.');
+    auth.validatePassword(body.password);
+    const id = tx(db, () => {
+      if (db.prepare('SELECT COUNT(*) AS n FROM users').get().n > 0) throw new HttpError(409, 'Setup is already done. Sign in instead.');
+      return Number(db.prepare("INSERT INTO users (email, name, password_hash, role) VALUES (?, ?, ?, 'admin')").run(email, name, auth.hashPassword(body.password)).lastInsertRowid);
+    });
+    audit(db, id, 'setup', 'user', id);
+    const { token, maxAge } = auth.createSession(db, id);
+    res.setHeader('Set-Cookie', `${auth.COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secureCookies ? '; Secure' : ''}`);
+    return { user: { id, name, email, role: 'admin' } };
   });
 
   route('POST', '/api/me/password', 'staff', ({ body, user }) => {

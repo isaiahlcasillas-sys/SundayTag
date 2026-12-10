@@ -44,8 +44,14 @@ b) The black window shows a line like
    on the SAME Wi-Fi network as the church computer. Add a bookmark, or on
    iPad tap Share > Add to Home Screen.
 
-c) Volunteers sign in, pick the service, search for the family, tap the
-   children who are here, and tap "Check In & Print".
+c) CHECK-IN: volunteers sign in, pick the service, search for the family,
+   tap the children who are here, and tap "Check In & Print". Each child
+   gets a name tag, and the parent gets a PICKUP TAG with a 3-letter code.
+
+d) PICKUP: at the top of the desk screen, switch to "Check out". Type the
+   code from the parent's pickup tag; the children appear. Tap
+   "Check Out". If the parent lost the tag, search by name instead: you'll
+   be asked who is picking up. Check their ID first.
 
 
 3. GOOD TO KNOW

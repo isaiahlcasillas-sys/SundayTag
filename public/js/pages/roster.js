@@ -40,7 +40,7 @@ export async function render(main, ctx) {
 
     const hc = d.headcounts.find((s) => s.serviceId === state.serviceId);
     clear(summary,
-      h('div.headcount', { 'data-testid': 'headcount' }, h('span.big-number', String(hc?.count ?? 0)), h('span', `children checked in · ${hc?.serviceName ?? ''} · ${fmtDate(d.date)}`)),
+      h('div.headcount', { 'data-testid': 'headcount' }, h('span.big-number', String(hc?.count ?? 0)), h('span', `children checked in · ${hc?.stillIn ?? 0} still in rooms · ${hc?.serviceName ?? ''} · ${fmtDate(d.date)}`)),
       h('div.chips',
         h(`button.chip${state.classroom === '' ? '.on' : ''}`, { type: 'button', onclick: () => { state.classroom = ''; draw(); } }, `All ${hc?.count ?? 0}`),
         (hc?.byClassroom ?? []).map((b) => h(`button.chip${state.classroom === b.classroom ? '.on' : ''}`, { type: 'button', onclick: () => { state.classroom = b.classroom; draw(); } }, `${b.classroom} ${b.count}`))));
@@ -64,6 +64,9 @@ export async function render(main, ctx) {
           h('a.r-name', { href: `#/staff/families/${r.familyId}` }, `${r.firstName} ${r.lastName}`),
           h('div.r-meta', allergyBadge(r.allergyStatus, r.allergyDetails),
             h('span.muted', `in ${fmtTime(r.checkedInAt, boot.timezone)}`),
+            r.checkedOutAt
+              ? h(`span.badge.${r.checkoutMethod === 'code' ? 'ok' : 'unknown'}`, `Picked up ${fmtTime(r.checkedOutAt, boot.timezone)}${r.checkoutMethod === 'code' ? ' · code' : ` · no tag: ${r.pickedUpBy}`}`)
+              : h('span.badge.room', 'In room'),
             r.source === 'manual' ? h('span.badge', 'Added by staff') : null,
             h('span.muted', `· ${r.printCount} tag${r.printCount === 1 ? '' : 's'} printed`))),
         h('div.r-guardians', r.guardians.map((g) => h('div', `${g.name}: `, g.phone ? h('a', { href: `tel:${g.phone}` }, g.phone) : 'no phone'))),

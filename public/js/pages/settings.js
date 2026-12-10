@@ -1,6 +1,6 @@
 import { get, post, put } from '../api.js';
 import { h, clear, field, select, toast, showError, modal } from '../ui.js';
-import { renderLabel } from '../labels.js';
+import { renderLabel, renderPickupTag } from '../labels.js';
 
 const LABEL_PRESETS = [
   ['3.5', '1.125', 'Dymo 30252 address (3½ × 1⅛″)'],
@@ -27,14 +27,17 @@ export async function render(main, ctx) {
   const preset = select([{ value: '', label: 'Choose a common size…' }, ...LABEL_PRESETS.map(([a, b, l]) => ({ value: `${a}x${b}`, label: l }))], '', {
     onchange: () => { if (preset.value) { const [a, b] = preset.value.split('x'); w.value = a; hgt.value = b; drawPreview(); } },
   });
+  const pickup = h('input', { type: 'checkbox', checked: s.pickupTags !== false });
   const preview = h('div.label-preview');
   const drawPreview = () => {
     const dims = { widthIn: Number(w.value) || 3.5, heightIn: Number(hgt.value) || 1.125 };
     clear(preview,
-      h('div.label-frame', renderLabel({ attendanceId: 0, firstName: 'Olivia', lastName: 'Martinez', classroom: 'Preschool', serviceName: '9:00 Traditional', date: ctx.boot.today, allergyAlert: true }, dims)),
-      h('div.label-frame', renderLabel({ attendanceId: 0, firstName: 'Christopher', lastName: 'Montgomery-Hale', classroom: 'Elementary K–2', serviceName: '11:00 Modern', date: ctx.boot.today, allergyAlert: false }, dims)));
+      h('div.label-frame', renderLabel({ attendanceId: 0, firstName: 'Olivia', lastName: 'Martinez', classroom: 'Preschool', serviceName: '9:00 Traditional', date: ctx.boot.today, allergyAlert: true, securityCode: pickup.checked ? 'K7M' : '' }, dims)),
+      h('div.label-frame', renderLabel({ attendanceId: 0, firstName: 'Christopher', lastName: 'Montgomery-Hale', classroom: 'Elementary K–2', serviceName: '11:00 Modern', date: ctx.boot.today, allergyAlert: false, securityCode: pickup.checked ? 'K7M' : '' }, dims)),
+      pickup.checked ? h('div.label-frame', renderPickupTag({ securityCode: 'K7M', familyName: 'Martinez', names: ['Olivia', 'Christopher'], date: ctx.boot.today }, dims)) : null);
   };
   w.addEventListener('input', drawPreview);
+  pickup.addEventListener('change', drawPreview);
   hgt.addEventListener('input', drawPreview);
   drawPreview();
 
@@ -43,7 +46,7 @@ export async function render(main, ctx) {
       await put('/api/settings', {
         churchName: churchName.value, timezone: tz.value.trim(), registrationFormUrl: formUrl.value.trim(),
         googleSheetId: sheetId.value.trim(), googleSheetTab: sheetTab.value.trim(),
-        labelWidthIn: Number(w.value), labelHeightIn: Number(hgt.value),
+        labelWidthIn: Number(w.value), labelHeightIn: Number(hgt.value), pickupTags: pickup.checked,
       });
       await ctx.reloadBoot();
       toast('Settings saved.', 'success');
@@ -69,6 +72,7 @@ export async function render(main, ctx) {
       h('div.grid2', field('Response sheet link or ID', sheetId), field('Tab name', sheetTab))),
     h('section.card', h('h2', 'Name tag labels'),
       h('div.grid3', field('Preset', preset), field('Width (inches)', w), field('Height (inches)', hgt)),
+      h('label.check', pickup, ' Print a parent pickup tag with a matching security code (checked at pickup)'),
       h('p.muted', 'Preview (actual size on most screens):'), preview),
     h('div.form-foot', h('button.btn.primary', { type: 'button', onclick: saveGeneral }, 'Save settings')),
     h('section.card', h('div.section-head', h('h2', 'Services'), h('button.btn.small', { type: 'button', onclick: () => editService({}) }, '+ Add service')), services),

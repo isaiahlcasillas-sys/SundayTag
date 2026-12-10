@@ -24,6 +24,8 @@ export function createApp(db, { secureCookies = false } = {}) {
   const settings = () => getSettings(db);
   const tz = () => settings().timezone || 'America/Chicago';
   const today = () => localDate(tz());
+  // With pickup tags turned off, children's tags don't show a code either.
+  const tagLabel = (l) => (settings().pickup_tags === '0' ? { ...l, securityCode: '' } : l);
   const mapping = () => imp.normalizeMapping(JSON.parse(settings().import_mapping || 'null'));
 
   const servicesList = (all = false) => db.prepare(`SELECT id, name, start_time, sort_order, active FROM services ${all ? '' : 'WHERE active = 1'} ORDER BY sort_order, start_time`).all()
@@ -117,6 +119,7 @@ export function createApp(db, { secureCookies = false } = {}) {
       churchName: s.church_name,
       registrationFormUrl: s.registration_form_url,
       label: { widthIn: Number(s.label_width_in) || 3.5, heightIn: Number(s.label_height_in) || 1.125 },
+      pickupTags: s.pickup_tags !== '0',
       services,
       allServices: servicesList(true),
       suggestedServiceId: suggestedService(services),
@@ -130,6 +133,14 @@ export function createApp(db, { secureCookies = false } = {}) {
     const d = query.date && isIsoDate(query.date) ? query.date : today();
     const ids = query.q ? searchFamilies(db, query.q) : listFamilies(db, { limit: Math.min(Number(query.limit) || 200, 1000), offset: Number(query.offset) || 0 });
     const families = ids.map((id) => getFamily(db, id, d));
+    if (query.today) {
+      // Checkout mode: every check-in today, any service. Pickup codes are deliberately not included.
+      const stmt = db.prepare(`SELECT a.id, a.checked_in_at, a.checked_out_at, a.picked_up_by, s.name AS service_name FROM attendance a
+        JOIN services s ON s.id = a.service_id WHERE a.child_id = ? AND a.service_date = ? ORDER BY s.sort_order`);
+      for (const f of families) for (const c of f.children) {
+        c.today = stmt.all(c.id, today()).map((a) => ({ attendanceId: a.id, serviceName: a.service_name, checkedInAt: a.checked_in_at, checkedOutAt: a.checked_out_at, pickedUpBy: a.picked_up_by }));
+      }
+    }
     if (query.serviceId) {
       const stmt = db.prepare('SELECT id, checked_in_at FROM attendance WHERE child_id = ? AND service_id = ? AND service_date = ?');
       for (const f of families) for (const c of f.children) {
@@ -178,7 +189,7 @@ export function createApp(db, { secureCookies = false } = {}) {
   route('POST', '/api/checkins', 'staff', ({ body, user }) => {
     // Desk check-ins always use the church's local date for today.
     const results = att.checkIn(db, { childIds: body.childIds, serviceId: body.serviceId, date: today(), userId: user.id, source: 'desk' });
-    return { date: today(), results, labels: results.map((r) => att.labelFor(db, r.attendanceId)) };
+    return { date: today(), results, labels: results.map((r) => tagLabel(att.labelFor(db, r.attendanceId))) };
   });
 
   route('POST', '/api/attendance', 'admin', ({ body, user }) => {
@@ -215,8 +226,15 @@ export function createApp(db, { secureCookies = false } = {}) {
     return { date, today: today(), serviceId, headcounts: counts, rows: serviceId ? att.roster(db, date, serviceId) : [] };
   });
 
+  // ---------- pickup ----------
+  route('GET', '/api/pickup', 'staff', ({ query }) => ({ rows: att.pickupLookup(db, today(), query.code) }));
+  route('POST', '/api/checkouts', 'staff', ({ body, user }) => ({
+    results: att.checkOut(db, { attendanceIds: body.attendanceIds, code: body.code, pickedUpBy: body.pickedUpBy, today: today(), user }),
+  }));
+  route('POST', '/api/checkouts/undo', 'staff', ({ body, user }) => ({ undone: att.undoCheckOut(db, body.attendanceIds, user, today()) }));
+
   route('GET', '/api/labels', 'staff', ({ query }) => ({
-    labels: String(query.ids ?? '').split(',').filter(Boolean).slice(0, 50).map((id) => att.labelFor(db, id)),
+    labels: String(query.ids ?? '').split(',').filter(Boolean).slice(0, 50).map((id) => tagLabel(att.labelFor(db, id))),
   }));
   route('POST', '/api/labels/printed', 'staff', ({ body, user }) => ({
     recorded: att.recordPrints(db, (body.attendanceIds ?? []).slice(0, 50), body.kind, user.id),
@@ -281,6 +299,7 @@ export function createApp(db, { secureCookies = false } = {}) {
       churchName: s.church_name, timezone: s.timezone, registrationFormUrl: s.registration_form_url,
       googleSheetId: s.google_sheet_id, googleSheetTab: s.google_sheet_tab,
       labelWidthIn: Number(s.label_width_in), labelHeightIn: Number(s.label_height_in),
+      pickupTags: s.pickup_tags !== '0',
       google: googleStatus(),
       services: servicesList(true), classrooms: classroomsList(true),
     };
@@ -303,6 +322,7 @@ export function createApp(db, { secureCookies = false } = {}) {
       if (raw && !id) throw new HttpError(400, 'That does not look like a Google Sheet link or ID.');
       updates.google_sheet_id = id;
     }
+    if ('pickupTags' in body) updates.pickup_tags = body.pickupTags ? '1' : '0';
     if ('googleSheetTab' in body) updates.google_sheet_tab = str(body.googleSheetTab, 100);
     for (const [k, key, min, max] of [['labelWidthIn', 'label_width_in', 1, 8.5], ['labelHeightIn', 'label_height_in', 0.5, 11]]) {
       if (k in body) {

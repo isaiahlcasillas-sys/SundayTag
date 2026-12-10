@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { tx, audit } from './db.js';
 import { HttpError, isIsoDate, nowIso, str } from './util.js';
 
@@ -19,12 +20,13 @@ export function checkIn(db, { childIds, serviceId, date, userId, source = 'desk'
   return tx(db, () => {
     const results = [];
     for (const childId of ids) {
-      const child = db.prepare('SELECT id, classroom_id, active FROM children WHERE id = ?').get(childId);
+      const child = db.prepare('SELECT id, family_id, classroom_id, active FROM children WHERE id = ?').get(childId);
       if (!child) throw new HttpError(400, 'Unknown child.');
       const classroomId = classroomOverrides[childId] ? Number(classroomOverrides[childId]) : child.classroom_id;
-      const ins = db.prepare(`INSERT INTO attendance (child_id, service_id, service_date, classroom_id, checked_in_at, checked_in_by, source, note)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (child_id, service_id, service_date) DO NOTHING`)
-        .run(childId, serviceId, date, classroomId, nowIso(), userId, source, str(note, 500));
+      const code = familyCode(db, child.family_id, date);
+      const ins = db.prepare(`INSERT INTO attendance (child_id, service_id, service_date, classroom_id, checked_in_at, checked_in_by, source, note, security_code)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (child_id, service_id, service_date) DO NOTHING`)
+        .run(childId, serviceId, date, classroomId, nowIso(), userId, source, str(note, 500), code);
       const row = db.prepare('SELECT id FROM attendance WHERE child_id = ? AND service_id = ? AND service_date = ?').get(childId, serviceId, date);
       results.push({ attendanceId: row.id, childId, alreadyCheckedIn: ins.changes === 0 });
       if (ins.changes) audit(db, userId, source === 'manual' ? 'manual_add' : 'check_in', 'attendance', row.id, { childId, serviceId, date });
@@ -33,8 +35,30 @@ export function checkIn(db, { childIds, serviceId, date, userId, source = 'desk'
   });
 }
 
+// No look-alike characters (0/O, 1/I/L, 2/Z, 5/S, 8/B) so codes are easy to read off a tag.
+const CODE_ALPHABET = 'ACDEFGHJKMNPQRTUVWXY34679';
+
+/**
+ * One pickup code per family per day: every child's tag and the parent's pickup tag share it,
+ * even across services. Codes are unique among all families that day.
+ */
+export function familyCode(db, familyId, date) {
+  const existing = db.prepare(`SELECT a.security_code FROM attendance a JOIN children c ON c.id = a.child_id
+    WHERE c.family_id = ? AND a.service_date = ? AND a.security_code IS NOT NULL LIMIT 1`).get(familyId, date);
+  if (existing) return existing.security_code;
+  const taken = db.prepare('SELECT 1 FROM attendance WHERE service_date = ? AND security_code = ? LIMIT 1');
+  for (let i = 0; i < 1000; i++) {
+    const code = Array.from(crypto.randomBytes(3), (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
+    if (!taken.get(date, code)) return code;
+  }
+  throw new HttpError(500, 'Could not create a pickup code.');
+}
+
+export const normalizeCode = (c) => String(c ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
 const ROW_SQL = `
   SELECT a.id, a.child_id, a.service_id, a.service_date, a.classroom_id, a.checked_in_at, a.source, a.note, a.updated_at,
+         a.checked_out_at, a.checkout_method, a.picked_up_by, uo.name AS checked_out_by_name,
          c.first_name, c.last_name, c.family_id, c.allergy_status, c.allergy_details,
          r.name AS classroom_name, s.name AS service_name, s.start_time,
          u.name AS checked_in_by_name,
@@ -43,7 +67,8 @@ const ROW_SQL = `
   JOIN children c ON c.id = a.child_id
   JOIN services s ON s.id = a.service_id
   LEFT JOIN classrooms r ON r.id = a.classroom_id
-  LEFT JOIN users u ON u.id = a.checked_in_by`;
+  LEFT JOIN users u ON u.id = a.checked_in_by
+  LEFT JOIN users uo ON uo.id = a.checked_out_by`;
 
 function serializeRow(r) {
   return {
@@ -65,6 +90,10 @@ function serializeRow(r) {
     allergyStatus: r.allergy_status,
     allergyDetails: r.allergy_details,
     printCount: r.print_count,
+    checkedOutAt: r.checked_out_at,
+    checkoutMethod: r.checkout_method,
+    pickedUpBy: r.picked_up_by,
+    checkedOutBy: r.checked_out_by_name,
   };
 }
 
@@ -88,7 +117,7 @@ export function roster(db, date, serviceId) {
 
 export function headcounts(db, date) {
   const services = db.prepare('SELECT id, name, start_time, active FROM services ORDER BY sort_order, start_time').all();
-  const counts = db.prepare('SELECT service_id, COUNT(*) AS n FROM attendance WHERE service_date = ? GROUP BY service_id').all(date);
+  const counts = db.prepare('SELECT service_id, COUNT(*) AS n, SUM(checked_out_at IS NULL) AS still_in FROM attendance WHERE service_date = ? GROUP BY service_id').all(date);
   const byClass = db.prepare(`SELECT a.service_id, COALESCE(r.name, 'Unassigned') AS classroom, COUNT(*) AS n
     FROM attendance a LEFT JOIN classrooms r ON r.id = a.classroom_id WHERE a.service_date = ?
     GROUP BY a.service_id, a.classroom_id ORDER BY MIN(COALESCE(r.sort_order, 999))`).all(date);
@@ -98,7 +127,8 @@ export function headcounts(db, date) {
       serviceId: s.id,
       serviceName: s.name,
       startTime: s.start_time,
-      count: counts.find((c) => c.service_id === s.id)?.n ?? 0,
+      count: counts.find((c) => c.service_id === s.id)?.n ?? 0,           // check-ins (pickup doesn't change it)
+      stillIn: counts.find((c) => c.service_id === s.id)?.still_in ?? 0,  // not yet picked up
       byClassroom: byClass.filter((b) => b.service_id === s.id).map((b) => ({ classroom: b.classroom, count: b.n })),
     }));
 }
@@ -177,8 +207,9 @@ export function deleteAttendance(db, id, user, today) {
 
 /** Only what goes on the printed tag: no phone numbers, no allergy details. */
 export function labelFor(db, id) {
-  const r = db.prepare(`SELECT a.id, a.service_date, c.first_name, c.last_name, c.allergy_status, r.name AS classroom_name, s.name AS service_name
-    FROM attendance a JOIN children c ON c.id = a.child_id JOIN services s ON s.id = a.service_id
+  const r = db.prepare(`SELECT a.id, a.service_date, a.security_code, c.first_name, c.last_name, c.allergy_status, r.name AS classroom_name, s.name AS service_name,
+      f.family_name
+    FROM attendance a JOIN children c ON c.id = a.child_id JOIN families f ON f.id = c.family_id JOIN services s ON s.id = a.service_id
     LEFT JOIN classrooms r ON r.id = a.classroom_id WHERE a.id = ?`).get(Number(id));
   if (!r) throw new HttpError(404, 'Check-in not found.');
   return {
@@ -189,6 +220,8 @@ export function labelFor(db, id) {
     serviceName: r.service_name,
     date: r.service_date,
     allergyAlert: r.allergy_status === 'has',
+    securityCode: r.security_code ?? '',
+    familyName: r.family_name,
   };
 }
 
@@ -198,5 +231,49 @@ export function recordPrints(db, ids, kind, userId) {
     if (!db.prepare('SELECT 1 FROM attendance WHERE id = ?').get(Number(id))) throw new HttpError(404, 'Check-in not found.');
     db.prepare('INSERT INTO label_prints (attendance_id, kind, printed_by) VALUES (?, ?, ?)').run(Number(id), kind, userId);
     return Number(id);
+  }));
+}
+
+// ---------- pickup / checkout ----------
+
+/** Today's children whose tags carry this pickup code (all services). */
+export function pickupLookup(db, date, code) {
+  const c = normalizeCode(code);
+  if (c.length !== 3) return [];
+  return db.prepare(`${ROW_SQL} WHERE a.service_date = ? AND a.security_code = ? ORDER BY s.sort_order, c.sort_order, c.id`)
+    .all(date, c).map(serializeRow);
+}
+
+/**
+ * Check children out. With a code, every record must carry that code. Without one (lost tag),
+ * the volunteer must say who picked up; the checkout is marked "no_tag".
+ */
+export function checkOut(db, { attendanceIds, code, pickedUpBy, today, user }) {
+  const ids = [...new Set((attendanceIds ?? []).map(Number).filter(Boolean))];
+  if (!ids.length) throw new HttpError(400, 'Select at least one child.');
+  const c = normalizeCode(code);
+  const who = str(pickedUpBy, 120);
+  if (!c && !who) throw new HttpError(400, 'Enter the pickup code from the parent’s tag, or say who is picking up.');
+  return tx(db, () => ids.map((id) => {
+    const row = db.prepare('SELECT * FROM attendance WHERE id = ?').get(id);
+    if (!row) throw new HttpError(404, 'Check-in not found.');
+    if (row.service_date !== today) throw new HttpError(400, 'Only today’s check-ins can be checked out.');
+    if (c && row.security_code !== c) throw new HttpError(400, 'That pickup code doesn’t match this child.');
+    if (row.checked_out_at) return { attendanceId: id, alreadyCheckedOut: true };
+    db.prepare('UPDATE attendance SET checked_out_at = ?, checked_out_by = ?, checkout_method = ?, picked_up_by = ? WHERE id = ?')
+      .run(nowIso(), user.id, c ? 'code' : 'no_tag', who, id);
+    audit(db, user.id, 'check_out', 'attendance', id, { method: c ? 'code' : 'no_tag', pickedUpBy: who });
+    return { attendanceId: id, alreadyCheckedOut: false };
+  }));
+}
+
+export function undoCheckOut(db, attendanceIds, user, today) {
+  return tx(db, () => (attendanceIds ?? []).map(Number).map((id) => {
+    const row = db.prepare('SELECT * FROM attendance WHERE id = ?').get(id);
+    if (!row) throw new HttpError(404, 'Check-in not found.');
+    if (user.role !== 'admin' && row.service_date !== today) throw new HttpError(403, 'Only admins can change earlier dates.');
+    db.prepare('UPDATE attendance SET checked_out_at = NULL, checked_out_by = NULL, checkout_method = NULL, picked_up_by = \'\' WHERE id = ?').run(id);
+    audit(db, user.id, 'undo_check_out', 'attendance', id);
+    return id;
   }));
 }

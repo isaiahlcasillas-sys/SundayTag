@@ -21,8 +21,39 @@ export function renderLabel(label, { widthIn, heightIn }) {
   label.allergyAlert ? h('div.label-alert', { style: { fontSize: `${small}in` } }, 'ALLERGY', h('br'), 'ALERT') : null,
   h('div.label-foot', { style: { fontSize: `${small}in` } },
     h('span.label-class', label.classroom || 'Classroom not set'),
-    h('span.label-svc', `${label.serviceName} · ${fmtDate(label.date, { month: 'short', day: 'numeric' })}`)));
+    // With a pickup code on the tag, the classroom gets the room; the service name is dropped.
+    h('span.label-svc', label.securityCode ? fmtDate(label.date, { month: 'short', day: 'numeric' }) : `${label.serviceName} · ${fmtDate(label.date, { month: 'short', day: 'numeric' })}`),
+    label.securityCode ? h('span.label-code', label.securityCode) : null));
 }
+
+/** Parent pickup tag: the family's code, large, to match against the children's tags at pickup. */
+export function renderPickupTag(tag, { widthIn, heightIn }) {
+  const small = Math.max(Math.min(heightIn * 0.13, 0.2), 0.085);
+  const codeSize = Math.min(heightIn * 0.48, widthIn * 0.2);
+  return h('div.label.pickup-tag', { style: { width: `${widthIn}in`, height: `${heightIn}in` }, dataset: { pickup: tag.securityCode } },
+    h('div.pickup-row',
+      h('div.pickup-code', { style: { fontSize: `${codeSize}in` } }, tag.securityCode),
+      h('div.pickup-info', { style: { fontSize: `${small}in` } },
+        h('strong', 'PARENT PICKUP TAG'),
+        h('span', `${tag.familyName}: ${tag.names.join(', ')}`))),
+    h('div.label-foot', { style: { fontSize: `${small * 0.9}in` } },
+      h('span', 'Show this tag to pick up your child'),
+      h('span.label-svc', fmtDate(tag.date, { month: 'short', day: 'numeric' }))));
+}
+
+/** One pickup tag per family code among these child labels. */
+export function pickupTagsFor(labels) {
+  const byCode = new Map();
+  for (const l of labels) {
+    if (!l.securityCode) continue;
+    if (!byCode.has(l.securityCode)) byCode.set(l.securityCode, { pickup: true, securityCode: l.securityCode, familyName: l.familyName, names: [], date: l.date });
+    const t = byCode.get(l.securityCode);
+    if (!t.names.includes(l.firstName)) t.names.push(l.firstName);
+  }
+  return [...byCode.values()];
+}
+
+export const renderAny = (item, dims) => (item.pickup ? renderPickupTag(item, dims) : renderLabel(item, dims));
 
 let pageStyle;
 function setPageSize({ widthIn, heightIn }) {
@@ -37,7 +68,7 @@ function setPageSize({ widthIn, heightIn }) {
 /** Print through the browser's print dialog, one label per page. */
 export function printNow(labels, dims) {
   const root = document.getElementById('print-root');
-  clear(root, labels.map((l) => renderLabel(l, dims)));
+  clear(root, labels.map((l) => renderAny(l, dims)));
   setPageSize(dims);
   document.body.classList.add('printing-labels');
   try {
@@ -60,7 +91,7 @@ export function previewAndPrint(labels, dims, kind = 'initial', { title } = {}) 
       wide: true,
       body: h('div',
         h('p.muted', `Label size ${dims.widthIn}″ × ${dims.heightIn}″. In the print dialog choose the label printer, margins “None” and scale 100%.`),
-        h('div.label-preview', labels.map((l) => h('div.label-frame', renderLabel(l, dims))))),
+        h('div.label-preview', labels.map((l) => h('div.label-frame', renderAny(l, dims))))),
       actions: [
         { label: kind === 'reprint' ? 'Cancel' : 'Skip printing', onClick: () => {} },
         {

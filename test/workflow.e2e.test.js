@@ -28,7 +28,7 @@ const PRINT_STUB = () => {
     window.__prints.push({
       bodyClass: document.body.className,
       pageRule: document.getElementById('label-page-size')?.textContent ?? '',
-      labels: [...document.querySelectorAll('#print-root .label')].map((l) => ({ id: l.dataset.attendanceId, text: l.textContent })),
+      labels: [...document.querySelectorAll('#print-root .label')].map((l) => ({ id: l.dataset.attendanceId, pickup: l.dataset.pickup ?? null, text: l.textContent })),
     });
   };
 };
@@ -113,7 +113,7 @@ test('returning family on one screen: search → tap kids → Check In & Print',
   const chooser = page.getByRole('dialog', { name: 'Which service are you checking in?' });
   await chooser.getByRole('button', { name: /9:00 Traditional/ }).click();
   // The active service stays visible at the top of the desk.
-  assert.match(await page.locator('.svc-pill').innerText(), /9:00 Traditional/);
+  assert.match(await page.locator('button.svc-pill').innerText(), /9:00 Traditional/);
 
   // Everything from here is what a volunteer does for each returning family.
   const started = Date.now();
@@ -140,10 +140,18 @@ test('returning family on one screen: search → tap kids → Check In & Print',
 
   const prints = await page.evaluate(() => window.__prints);
   assert.equal(prints.length, 1, 'Check In & Print goes straight to the print dialog');
-  assert.equal(prints[0].labels.length, 2, 'two labels printed');
+  const kidTags = prints[0].labels.filter((l) => !l.pickup);
+  const pickupTags = prints[0].labels.filter((l) => l.pickup);
+  assert.equal(kidTags.length, 2, 'two name tags printed');
+  assert.equal(pickupTags.length, 1, 'plus one parent pickup tag');
+  const code = pickupTags[0].pickup;
+  assert.match(code, /^[A-Z0-9]{3}$/);
+  for (const l of kidTags) assert.ok(l.text.includes(code), 'each child tag carries the family pickup code');
+  assert.match(pickupTags[0].text, /PARENT PICKUP TAG/);
+  assert.match(pickupTags[0].text, /Sofia, Mateo/);
   assert.match(prints[0].bodyClass, /printing-labels/);
   assert.match(prints[0].pageRule, /size: 3\.5in 1\.125in/);
-  const [sofia, mateo] = prints[0].labels;
+  const [sofia, mateo] = kidTags;
   assert.match(sofia.text, /Sofia/);
   assert.match(sofia.text, /Elementary K–2/);
   assert.match(sofia.text, /ALLERGY\s*ALERT/);
@@ -157,7 +165,7 @@ test('returning family on one screen: search → tap kids → Check In & Print',
   // The confirmation previews exactly what was printed.
   const confirm = page.locator('.confirm');
   assert.match(await confirm.innerText(), /Sofia & Mateo checked in/);
-  assert.equal(await confirm.locator('.label').count(), 2);
+  assert.equal(await confirm.locator('.label').count(), 3, 'two name tags + pickup tag previewed');
   await shot(page, '03-confirmation');
 
   // Render the actual print output to PDF: one label-sized page per child.
@@ -165,7 +173,7 @@ test('returning family on one screen: search → tap kids → Check In & Print',
   const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true, path: path.join(OUT, 'printed-labels.pdf') });
   await page.evaluate(() => document.body.classList.remove('printing-labels'));
   const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length;
-  assert.equal(pages, 2, 'print output has two label pages');
+  assert.equal(pages, 3, 'print output: two name tags and one pickup tag, each its own label page');
 });
 
 test('reprint one tag right from the confirmation', async () => {
@@ -211,12 +219,45 @@ test('service headcount is still two', async () => {
   assert.equal(roster.headcounts.find((h) => h.serviceName === '11:00 Modern').count, 0);
 });
 
-test('New family is one tap from the desk, then straight to Check In & Print', async () => {
+test('pickup at the welcome desk: the code on the parent tag checks the children out', async () => {
+  const prints = await page.evaluate(() => window.__prints);
+  const code = prints[0].labels.find((l) => l.pickup).pickup;
   await page.getByRole('link', { name: '← Check-in desk' }).click();
+  await page.getByRole('tab', { name: 'Check out' }).click();
+  await page.getByRole('searchbox', { name: 'Pickup code or name' }).fill(code.toLowerCase());
+  const card = page.locator('.code-match');
+  await card.waitFor();
+  assert.match(await card.innerText(), new RegExp(`Code ${code} matches`));
+  assert.equal(await card.locator('.kid.on').count(), 2, 'both children on the tag are selected');
+  await shot(page, '10-checkout-code');
+  await page.getByRole('button', { name: 'Check Out (2)' }).click();
+  await page.locator('.confirm', { hasText: 'Sofia & Mateo checked out' }).waitFor();
+  assert.match(await page.locator('.confirm').innerText(), new RegExp(`Pickup code ${code} matched`));
+
+  const svc = (await api.get('/api/bootstrap')).data.services.find((s) => s.name === '9:00 Traditional');
+  const roster = (await api.get(`/api/roster?serviceId=${svc.id}`)).data;
+  const hc = roster.headcounts.find((h) => h.serviceId === svc.id);
+  assert.equal(hc.count, 2, 'headcount still 2 after pickup');
+  assert.equal(hc.stillIn, 0);
+  assert.ok(roster.rows.every((r) => r.checkoutMethod === 'code' && r.checkedOutAt));
+
+  // A wrong code is refused by the server.
+  const wrong = await api.post('/api/checkouts', { attendanceIds: [roster.rows[0].id], code: code === 'AAA' ? 'CCC' : 'AAA' });
+  assert.equal(wrong.status, 400);
+
+  // Searching the code again shows them as picked up, nothing left to select.
+  await page.getByRole('button', { name: 'Next family' }).click();
+  await page.getByRole('searchbox', { name: 'Pickup code or name' }).fill(code);
+  await page.locator('.code-match .kid.done').nth(1).waitFor();
+  assert.ok(await page.locator('.action-bar').isHidden());
+  await page.getByRole('tab', { name: 'Check in' }).click();
+});
+
+test('New family is one tap from the desk, then straight to Check In & Print', async () => {
   // Switch service via the always-visible service bar.
-  await page.locator('.svc-pill').click();
+  await page.locator('button.svc-pill').click();
   await page.getByRole('dialog', { name: 'Which service are you checking in?' }).getByRole('button', { name: /11:00 Modern/ }).click();
-  assert.match(await page.locator('.svc-pill').innerText(), /11:00 Modern/);
+  assert.match(await page.locator('button.svc-pill').innerText(), /11:00 Modern/);
 
   await page.getByRole('button', { name: '+ New family' }).click();
   const dlg = page.getByRole('dialog', { name: 'New family' });
@@ -232,12 +273,28 @@ test('New family is one tap from the desk, then straight to Check In & Print', a
   await page.getByRole('button', { name: 'Check In & Print (1)' }).click();
   await page.locator('.confirm', { hasText: 'Ada checked in' }).waitFor();
   const prints = await page.evaluate(() => window.__prints);
-  assert.equal(prints.at(-1).labels.length, 1);
+  assert.equal(prints.at(-1).labels.filter((l) => !l.pickup).length, 1);
+  assert.equal(prints.at(-1).labels.filter((l) => l.pickup).length, 1);
   assert.match(prints.at(-1).labels[0].text, /Ada/);
 
   const roster = (await api.get('/api/roster')).data.headcounts;
   assert.equal(roster.find((h) => h.serviceName === '9:00 Traditional').count, 2, '9:00 headcount unchanged');
   assert.equal(roster.find((h) => h.serviceName === '11:00 Modern').count, 1);
+
+  // Grandma-forgot-the-tag case: check out by name, confirming who is picking up.
+  await page.getByRole('button', { name: 'Next family' }).click();
+  await page.getByRole('tab', { name: 'Check out' }).click();
+  await page.getByRole('searchbox', { name: 'Pickup code or name' }).fill('Okafor');
+  await page.getByRole('button', { name: /^Ada/ }).click();
+  await page.getByRole('button', { name: 'Check Out (1)' }).click();
+  const who = page.getByRole('dialog', { name: /who is picking up/ });
+  await who.getByRole('button', { name: /Grace Okafor/ }).click();
+  await page.locator('.confirm', { hasText: 'Ada checked out' }).waitFor();
+  assert.match(await page.locator('.confirm').innerText(), /Released to Grace Okafor — no pickup tag/);
+  const modern = (await api.get('/api/roster?serviceId=' + roster.find((h) => h.serviceName === '11:00 Modern').serviceId)).data;
+  assert.equal(modern.rows[0].checkoutMethod, 'no_tag');
+  assert.equal(modern.rows[0].pickedUpBy, 'Grace Okafor');
+  await page.getByRole('tab', { name: 'Check in' }).click();
 });
 
 test('returning family: review phone and allergy changes before saving', async () => {
@@ -320,7 +377,7 @@ test('responsive check-in screen on tablet and phone', async () => {
     await p.locator('.family-card').waitFor();
     await p.getByRole('button', { name: /^Lucia Rivera/ }).click();
     await p.getByRole('button', { name: /Check In & Print \(1\)/ }).waitFor();
-    assert.ok(await p.locator('.svc-pill').isVisible(), `${name}: active service visible`);
+    assert.ok(await p.locator('button.svc-pill').isVisible(), `${name}: active service visible`);
     assert.ok(await p.getByRole('button', { name: '+ New family' }).isVisible(), `${name}: New family visible`);
     const overflow = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 1, `${name}: no horizontal scrolling (overflow ${overflow}px)`);

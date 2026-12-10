@@ -140,6 +140,16 @@ const MIGRATIONS = [
     details   TEXT NOT NULL DEFAULT '{}'
   );
   `,
+  // 2: pickup security codes and checkout
+  `
+  ALTER TABLE attendance ADD COLUMN security_code TEXT;
+  ALTER TABLE attendance ADD COLUMN checked_out_at TEXT;
+  ALTER TABLE attendance ADD COLUMN checked_out_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+  ALTER TABLE attendance ADD COLUMN checkout_method TEXT CHECK (checkout_method IN ('code', 'no_tag'));
+  ALTER TABLE attendance ADD COLUMN picked_up_by TEXT NOT NULL DEFAULT '';
+  CREATE INDEX attendance_code ON attendance(service_date, security_code);
+  INSERT OR IGNORE INTO settings (key, value) VALUES ('pickup_tags', '1');
+  `,
 ];
 
 export const DEFAULT_MAPPING = {

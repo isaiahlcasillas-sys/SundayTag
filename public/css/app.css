@@ -403,3 +403,23 @@ body.has-action-bar main { padding-bottom: 8rem; }
   .kid.done { gap: .15rem; }
   .kid.done .btn { min-height: 34px; }
 }
+
+/* ---------- pickup codes ---------- */
+.label-foot { align-items: center; }
+.label-code { flex: none; background: #000; color: #fff; padding: 0 .05in; border-radius: .03in; font-weight: 900; letter-spacing: .04em; }
+.pickup-row { display: flex; align-items: center; gap: .1in; min-height: 0; }
+.pickup-code { font-weight: 900; line-height: 1; letter-spacing: .05em; border: .03in solid #000; border-radius: .06in; padding: .02in .07in; }
+.pickup-info { display: flex; flex-direction: column; gap: .02in; min-width: 0; line-height: 1.15; }
+.pickup-info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- desk mode switch & checkout ---------- */
+.mode-switch { display: flex; gap: .3rem; background: #e3e9ef; padding: .25rem; border-radius: 12px; margin-bottom: .5rem; }
+.mode-btn { flex: 1; min-height: 46px; border: 0; border-radius: 9px; background: transparent; font: inherit; font-size: 1.05rem; font-weight: 700; color: var(--muted); cursor: pointer; }
+.mode-btn.on { background: #fff; color: var(--ink); box-shadow: var(--shadow); }
+.out-pill { background: #6b3fa0; cursor: default; grid-template-areas: "label" "name" "meta"; grid-template-columns: 1fr; }
+.checkout-mode .family-card.has-sel, .code-match { border-color: #6b3fa0; }
+.code-match { box-shadow: 0 0 0 2px #e9ddf6; }
+.checkout-mode .kid.on { border-color: #6b3fa0; background: #f3ecfb; }
+.checkout-mode .kid.on .kid-check { background: #6b3fa0; border-color: #6b3fa0; }
+.action-bar .go.out { background: #6b3fa0; border-color: #6b3fa0; }
+.no-tag-note { margin: .8rem 0 .2rem; }

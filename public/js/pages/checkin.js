@@ -1,9 +1,12 @@
-// Welcome-desk check-in: one screen. Service → search → tap the kids who are here → Check In & Print.
+// Welcome desk: one screen.
+// Check in: service → search → tap the kids who are here → Check In & Print.
+// Check out: type the code from the parent's pickup tag → Check Out.
 import { get, post, patch, del, qs } from '../api.js';
 import { h, clear, debounce, fmtDate, fmtTime, fullName, allergyBadge, modal, field, select, toast, showError, confirmDialog } from '../ui.js';
-import { renderLabel, printNow } from '../labels.js';
+import { renderAny, printNow, pickupTagsFor } from '../labels.js';
 
 const SERVICE_KEY = 'sundaytag.service';
+const MODE_KEY = 'sundaytag.mode';
 
 export async function render(main, ctx) {
   const boot = await ctx.reloadBoot();
@@ -16,7 +19,10 @@ export async function render(main, ctx) {
     sel: { familyId: null, ids: new Set() },  // selection is always within one family
     confirmation: null,                       // { family, labels, already }
     counts: {},
+    stillIn: {},
     busy: false,
+    mode: sessionStorage.getItem(MODE_KEY) === 'out' ? 'out' : 'in',
+    pickup: null,                             // check-out: { code, rows } when a pickup code matched
   };
   if (!boot.services.some((s) => s.id === state.serviceId)) state.serviceId = null;
   const service = () => boot.services.find((s) => s.id === state.serviceId);
@@ -29,6 +35,9 @@ export async function render(main, ctx) {
       h('span.svc-label', 'Checking in to'), svcName, h('span.svc-meta', fmtDate(boot.today, { weekday: 'short', month: 'short', day: 'numeric' }), ' · ', svcCount),
       h('span.svc-change', 'Change')),
     h('button.btn.big.new-family', { type: 'button', onclick: () => newFamily() }, '+ New family'));
+  const modeBar = h('div.mode-switch', { role: 'tablist', 'aria-label': 'Desk mode' });
+  const outBar = h('div.desk-bar.out-bar', { hidden: true },
+    h('div.svc-pill.out-pill', h('span.svc-label', 'Checking out'), h('strong.svc-name', 'Pickup'), h('span.svc-meta.out-meta')));
   const searchInput = h('input.search-input', {
     type: 'search', placeholder: 'Search child, parent or phone', autocomplete: 'off', enterkeyhint: 'search',
     'aria-label': 'Search families',
@@ -44,13 +53,46 @@ export async function render(main, ctx) {
     ? h('a.reg-link-small', { href: boot.registrationFormUrl, target: '_blank', rel: 'noopener' }, 'Registration form ↗')
     : null;
 
-  clear(main, h('div.desk-sticky', deskBar, h('div.search-row', searchInput, regLink)), results, actionBar);
+  clear(main, h('div.desk-sticky', modeBar, deskBar, outBar, h('div.search-row', searchInput, regLink)), results, actionBar);
+
+  // ---------- mode: check in / check out ----------
+  function drawMode() {
+    const out = state.mode === 'out';
+    clear(modeBar, [['in', 'Check in'], ['out', 'Check out']].map(([m, label]) => h(`button.mode-btn${state.mode === m ? '.on' : ''}`, {
+      type: 'button', role: 'tab', 'aria-selected': String(state.mode === m),
+      onclick: () => setMode(m),
+    }, label)));
+    deskBar.hidden = out;
+    outBar.hidden = !out;
+    if (regLink) regLink.hidden = out;
+    searchInput.placeholder = out ? 'Pickup code from the parent’s tag (e.g. K7M), or a name' : 'Search child, parent or phone';
+    searchInput.setAttribute('aria-label', out ? 'Pickup code or name' : 'Search families');
+    searchInput.autocapitalize = out ? 'characters' : 'off';
+    main.classList.toggle('checkout-mode', out);
+  }
+
+  function setMode(m) {
+    if (state.mode === m) return;
+    state.mode = m;
+    sessionStorage.setItem(MODE_KEY, m);
+    state.sel = { familyId: null, ids: new Set() };
+    state.confirmation = null;
+    state.pickup = null;
+    state.families = [];
+    state.query = '';
+    searchInput.value = '';
+    drawMode();
+    search();
+    if (m === 'in' && !state.serviceId) chooseService(); else searchInput.focus();
+  }
 
   // ---------- service ----------
   function drawService() {
     const s = service();
     svcName.textContent = s?.name ?? 'Choose a service';
     svcCount.textContent = `${state.counts[state.serviceId] ?? 0} checked in`;
+    const stillIn = Object.values(state.stillIn).reduce((a, b) => a + b, 0);
+    outBar.querySelector('.out-meta').textContent = `All services today · ${stillIn} still in rooms`;
   }
 
   function chooseService() {
@@ -81,6 +123,7 @@ export async function render(main, ctx) {
     try {
       const r = await get(`/api/roster${qs({ date: boot.today, serviceId: state.serviceId ?? undefined })}`);
       state.counts = Object.fromEntries(r.headcounts.map((c) => [c.serviceId, c.count]));
+      state.stillIn = Object.fromEntries(r.headcounts.map((c) => [c.serviceId, c.stillIn]));
       drawService();
     } catch { /* a dropped connection shows up on the next action */ }
   }
@@ -90,6 +133,7 @@ export async function render(main, ctx) {
   async function search() {
     drawActionBar();
     if (state.confirmation) { drawConfirmation(); return; }
+    if (state.mode === 'out') { searchOut(); return; }
     const q = state.query;
     if (q.length < 2) {
       clear(results, h('p.hint-big', 'Type a child’s or parent’s name, or the last 4 digits of a phone number.'));
@@ -192,6 +236,17 @@ export async function render(main, ctx) {
 
   // ---------- action bar ----------
   function drawActionBar() {
+    if (state.mode === 'out') {
+      const n = state.sel.ids.size;
+      actionBar.hidden = !n || !!state.confirmation;
+      document.body.classList.toggle('has-action-bar', !actionBar.hidden);
+      if (actionBar.hidden) return;
+      const names = selectedOutNames();
+      clear(actionBar,
+        h('div.action-who', h('strong', names.join(', ')), h('span.muted', state.sel.via === 'code' ? ` · code ${state.sel.code} ✓` : ' · no pickup tag')),
+        h('button.btn.primary.big.go.out', { type: 'button', disabled: state.busy, onclick: doCheckOut }, state.busy ? 'Saving…' : `Check Out (${names.length})`));
+      return;
+    }
     const fam = state.families.find((f) => f.id === state.sel.familyId);
     const kids = fam ? fam.children.filter((c) => state.sel.ids.has(c.id)) : [];
     actionBar.hidden = !kids.length || !!state.confirmation;
@@ -215,7 +270,7 @@ export async function render(main, ctx) {
       const labels = r.labels.filter((l) => fresh.has(l.attendanceId));
       const already = r.labels.filter((l) => !fresh.has(l.attendanceId));
       if (labels.length) {
-        printNow(labels, dims);
+        printNow([...labels, ...pickupFor(labels)], dims);
         post('/api/labels/printed', { attendanceIds: labels.map((l) => l.attendanceId), kind: 'initial' }).catch(showError);
       }
       state.confirmation = { family: fam, labels, already };
@@ -232,6 +287,7 @@ export async function render(main, ctx) {
 
   // ---------- confirmation ----------
   function drawConfirmation() {
+    if (state.confirmation.out) { drawOutConfirmation(); return; }
     const { family, labels, already } = state.confirmation;
     const all = [...labels, ...already];
     const names = (ls) => ls.map((l) => l.firstName).join(' & ');
@@ -242,17 +298,22 @@ export async function render(main, ctx) {
           h('h2', labels.length ? `${names(labels)} checked in` : 'Already checked in'),
           h('p.muted', `${family.familyName} family · ${service()?.name ?? ''}${labels.length ? ` · ${labels.length} tag${labels.length === 1 ? '' : 's'} sent to printer` : ''}`),
           already.length ? h('p.warn', `${names(already)} ${already.length === 1 ? 'was' : 'were'} already checked in for this service — no new tag printed. Use Reprint if needed.`) : null)),
-      h('div.confirm-labels', all.map((l) => h('div.confirm-label',
-        h('div.label-frame', renderLabel(l, dims)),
-        h('button.btn.reprint', { type: 'button', onclick: () => reprint([l.attendanceId]) }, `Reprint ${l.firstName}`)))),
+      h('div.confirm-labels',
+        all.map((l) => h('div.confirm-label',
+          h('div.label-frame', renderAny(l, dims)),
+          h('button.btn.reprint', { type: 'button', onclick: () => reprint([l.attendanceId]) }, `Reprint ${l.firstName}`))),
+        pickupFor(all).map((t) => h('div.confirm-label',
+          h('div.label-frame', renderAny(t, dims)),
+          h('button.btn.reprint', { type: 'button', onclick: () => reprint(all.map((l) => l.attendanceId), { pickupOnly: true }) }, 'Reprint pickup tag')))),
       h('div.confirm-actions',
-        all.length > 1 ? h('button.btn', { type: 'button', onclick: () => reprint(all.map((l) => l.attendanceId)) }, 'Reprint all') : null,
+        all.length > 1 || pickupFor(all).length ? h('button.btn', { type: 'button', onclick: () => reprint(all.map((l) => l.attendanceId), { withPickup: true }) }, 'Reprint all') : null,
         labels.length ? h('button.btn.ghost', { type: 'button', onclick: () => undo(labels) }, 'Undo check-in') : null,
         h('button.btn.primary.big.next', { type: 'button', onclick: nextFamily }, 'Next family'))));
   }
 
   function nextFamily() {
     state.confirmation = null;
+    state.pickup = null;
     state.query = '';
     state.families = [];
     searchInput.value = '';
@@ -260,12 +321,17 @@ export async function render(main, ctx) {
     searchInput.focus();
   }
 
-  async function reprint(ids) {
+  async function reprint(ids, { withPickup = false, pickupOnly = false } = {}) {
     try {
       const { labels } = await get(`/api/labels${qs({ ids: ids.join(',') })}`);
-      printNow(labels, dims);
+      if (pickupOnly) {
+        printNow(pickupFor(labels), dims);
+        toast('Reprinted the pickup tag.', 'success');
+        return;
+      }
+      printNow(withPickup ? [...labels, ...pickupFor(labels)] : labels, dims);
       await post('/api/labels/printed', { attendanceIds: ids, kind: 'reprint' });
-      toast(labels.length === 1 ? `Reprinted ${labels[0].firstName}’s tag.` : `Reprinted ${labels.length} tags.`, 'success');
+      toast(labels.length === 1 && !withPickup ? `Reprinted ${labels[0].firstName}’s tag.` : `Reprinted ${labels.length + (withPickup ? pickupFor(labels).length : 0)} tags.`, 'success');
     } catch (err) {
       showError(err);
     }
@@ -349,9 +415,178 @@ export async function render(main, ctx) {
     last.focus();
   }
 
+  const pickupFor = (labels) => (boot.pickupTags ? pickupTagsFor(labels) : []);
+
+  // ---------- check out (pickup) ----------
+  let outSeq = 0;
+  async function searchOut() {
+    const q = state.query;
+    const code = q.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (q.length < 2) {
+      clear(results, h('p.hint-big', boot.pickupTags
+        ? 'Type the 3-character code from the parent’s pickup tag. No tag? Search by name instead.'
+        : 'Search by child’s or parent’s name, or phone number.'));
+      return;
+    }
+    const mine = ++outSeq;
+    try {
+      const [byCode, byName] = await Promise.all([
+        code.length === 3 && boot.pickupTags ? get(`/api/pickup${qs({ code })}`) : { rows: [] },
+        /[a-z]/i.test(q) || q.replace(/\D/g, '').length >= 3 ? get(`/api/families${qs({ q, today: 1 })}`) : { families: [] },
+      ]);
+      if (mine !== outSeq) return;
+      state.pickup = byCode.rows.length ? { code, rows: byCode.rows } : null;
+      state.families = byName.families;
+      // A matching code selects everyone on that tag who is still here.
+      if (state.pickup && state.sel.via !== 'code') {
+        state.sel = { familyId: `code:${code}`, ids: new Set(state.pickup.rows.filter((r) => !r.checkedOutAt).map((r) => r.id)), via: 'code', code };
+      }
+      drawOut();
+    } catch (err) {
+      showError(err);
+    }
+  }
+
+  function drawOut() {
+    const parts = [];
+    if (state.pickup) parts.push(codeCard(state.pickup));
+    const nameFamilies = state.families.filter((f) => f.children.some((c) => c.today?.length));
+    const notIn = state.families.filter((f) => !f.children.some((c) => c.today?.length));
+    if (nameFamilies.length) {
+      parts.push(h('p.muted.no-tag-note', state.pickup ? 'Name matches (no pickup tag):' : boot.pickupTags ? 'No pickup tag? You’ll confirm who is picking up.' : ''));
+      parts.push(nameFamilies.map(outFamilyCard));
+    }
+    if (!parts.length) {
+      parts.push(h('div.card.empty', h('p', notIn.length
+        ? `${notIn.map((f) => f.familyName).join(', ')}: no children checked in today.`
+        : `No checked-in child matches “${state.query}”.`)));
+    }
+    clear(results, parts);
+    drawActionBar();
+  }
+
+  function outTile(key, name, info, rows) {
+    // rows: today's check-ins for one child (normally one).
+    const open = rows.filter((r) => !r.checkedOutAt);
+    if (!open.length) {
+      const r = rows[rows.length - 1];
+      return h('div.kid.done', h('div.kid-name', name), h('div.kid-sub', h('span.status-in', `Picked up ${fmtTime(r.checkedOutAt, boot.timezone)}`)),
+        r.pickedUpBy ? h('div.kid-sub.muted', `by ${r.pickedUpBy}`) : null);
+    }
+    const ids = open.map((r) => r.id);
+    const on = state.sel.familyId === key && ids.every((id) => state.sel.ids.has(id));
+    return h(`button.kid${on ? '.on' : ''}`, {
+      type: 'button', 'aria-pressed': String(on), 'aria-label': `${name}${on ? ', selected' : ''}`,
+      onclick: () => {
+        if (state.sel.familyId !== key) state.sel = { familyId: key, ids: new Set(), via: key.startsWith('code:') ? 'code' : 'name', code: key.startsWith('code:') ? key.slice(5) : null };
+        for (const id of ids) { if (on) state.sel.ids.delete(id); else state.sel.ids.add(id); }
+        drawOut();
+      },
+    }, h('span.kid-check', { 'aria-hidden': 'true' }, on ? '✓' : ''), h('div.kid-name', name), info);
+  }
+
+  function codeCard({ code, rows }) {
+    const byChild = new Map();
+    for (const r of rows) { if (!byChild.has(r.childId)) byChild.set(r.childId, []); byChild.get(r.childId).push(r); }
+    const first = rows[0];
+    return h('article.card.family-card.code-match',
+      h('div.family-line', h('span.badge.ok', `✓ Code ${code} matches`), h('h3', `${first.lastName}`), h('span.muted', 'Pickup tag verified')),
+      h('div.kid-grid', [...byChild.values()].map((rs) => outTile(`code:${code}`, rs[0].firstName,
+        h('div.kid-sub', h('span.badge.room', rs[0].classroomName ?? ''), h('span.muted', ` ${rs.map((r) => r.serviceName).join(', ')}`)), rs))));
+  }
+
+  function outFamilyCard(f) {
+    const key = `fam:${f.id}`;
+    const kids = f.children.filter((c) => c.today?.length);
+    return h('article.card.family-card',
+      h('div.family-line', h('h3', f.familyName), h('span.muted', f.guardians.map((g) => [fullName(g), g.phone ? ` ${g.phone}` : ''].join('')).join(' · '))),
+      h('div.kid-grid', kids.map((c) => outTile(key, c.firstName, h('div.kid-sub', h('span.muted', c.today.map((t) => t.serviceName).join(', '))),
+        c.today.map((t) => ({ id: t.attendanceId, checkedOutAt: t.checkedOutAt, pickedUpBy: t.pickedUpBy }))))));
+  }
+
+  function selectedOutNames() {
+    if (state.sel.via === 'code' && state.pickup) {
+      return [...new Set(state.pickup.rows.filter((r) => state.sel.ids.has(r.id)).map((r) => r.firstName))];
+    }
+    const fam = state.families.find((f) => `fam:${f.id}` === state.sel.familyId);
+    return fam ? fam.children.filter((c) => c.today?.some((t) => state.sel.ids.has(t.attendanceId))).map((c) => c.firstName) : [];
+  }
+
+  async function doCheckOut() {
+    const ids = [...state.sel.ids];
+    const names = selectedOutNames();
+    let pickedUpBy = '';
+    if (state.sel.via !== 'code') {
+      const fam = state.families.find((f) => `fam:${f.id}` === state.sel.familyId);
+      pickedUpBy = await whoIsPickingUp(fam, names);
+      if (!pickedUpBy) return;
+    }
+    state.busy = true;
+    drawActionBar();
+    try {
+      await post('/api/checkouts', { attendanceIds: ids, code: state.sel.via === 'code' ? state.sel.code : undefined, pickedUpBy });
+      state.confirmation = { out: true, names, ids, via: state.sel.via, code: state.sel.code, pickedUpBy };
+      state.sel = { familyId: null, ids: new Set() };
+      drawConfirmation();
+      refreshCounts();
+    } catch (err) {
+      showError(err);
+    } finally {
+      state.busy = false;
+      drawActionBar();
+    }
+  }
+
+  /** Lost or no pickup tag: the volunteer confirms which adult is taking the children. */
+  function whoIsPickingUp(fam, names) {
+    return new Promise((resolve) => {
+      let chosen = '';
+      const other = h('input', { type: 'text', placeholder: 'Name of the adult', 'aria-label': 'Someone else' });
+      const m = modal({
+        title: 'No pickup tag — who is picking up?',
+        body: h('div',
+          h('p.warn', `Check the adult’s ID before releasing ${names.join(' & ')}. This pickup is recorded as “no tag”.`),
+          h('div.service-choice', (fam?.guardians ?? []).map((g) => h('button.service-btn', {
+            type: 'button', onclick: () => { chosen = fullName(g); m.close(); },
+          }, h('span.service-btn-name', fullName(g)), g.relationship ? h('span.muted', g.relationship) : null, g.phone ? h('span.muted', g.phone) : null))),
+          field('Someone else (not on the family record)', other)),
+        actions: [
+          { label: 'Cancel' },
+          { label: 'Release to this person', primary: true, onClick: () => { if (!other.value.trim()) throw new Error('Type the adult’s name, or tap a parent above.'); chosen = `${other.value.trim()} (not on record)`; } },
+        ],
+        onClose: () => resolve(chosen),
+      });
+    });
+  }
+
+  function drawOutConfirmation() {
+    const c = state.confirmation;
+    clear(results, h('section.card.confirm', { role: 'status' },
+      h('div.confirm-head',
+        h('span.confirm-check', { 'aria-hidden': 'true' }, '✓'),
+        h('div',
+          h('h2', `${c.names.join(' & ')} checked out`),
+          h('p.muted', c.via === 'code' ? `Pickup code ${c.code} matched` : `Released to ${c.pickedUpBy} — no pickup tag`))),
+      h('div.confirm-actions',
+        h('button.btn.ghost', {
+          type: 'button',
+          onclick: async () => {
+            try {
+              await post('/api/checkouts/undo', { attendanceIds: c.ids });
+              toast('Checkout undone.');
+              state.confirmation = null;
+              refreshCounts();
+              search();
+            } catch (err) { showError(err); }
+          },
+        }, 'Undo checkout'),
+        h('button.btn.primary.big.next', { type: 'button', onclick: nextFamily }, 'Next family'))));
+  }
+
+  drawMode();
   drawService();
   await refreshCounts();
-  if (!state.serviceId) chooseService(); else searchInput.focus();
+  if (!state.serviceId && state.mode === 'in') chooseService(); else searchInput.focus();
   search();
   const timer = setInterval(refreshCounts, 15000);
   return () => { clearInterval(timer); document.body.classList.remove('has-action-bar'); };

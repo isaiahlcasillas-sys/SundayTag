@@ -13,7 +13,7 @@ import { HttpError, localDate, localTime, isValidTimeZone, isIsoDate, str } from
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
 
-export function createApp(db, { secureCookies = false } = {}) {
+export function createApp(db, { secureCookies = false, version = '' } = {}) {
   const routes = [];
   const route = (method, pattern, access, handler) => {
     const keys = [];
@@ -73,6 +73,7 @@ export function createApp(db, { secureCookies = false } = {}) {
     return {
       user: user ? { id: user.id, name: user.name, email: user.email, role: user.role } : null,
       churchName: s.church_name,
+      version,
       needsSetup: !user && db.prepare('SELECT COUNT(*) AS n FROM users').get().n === 0,
     };
   });
@@ -458,7 +459,8 @@ export function createApp(db, { secureCookies = false } = {}) {
     if (!file.startsWith(PUBLIC_DIR + path.sep)) { res.writeHead(404).end(); return; }
     fs.readFile(file, (err, data) => {
       if (err) { res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found'); return; }
-      res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-cache' });
+      // no-store: after an update, every device gets the new version on its next page load.
+      res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' });
       res.end(req.method === 'HEAD' ? undefined : data);
     });
   }

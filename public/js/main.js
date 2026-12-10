@@ -68,6 +68,7 @@ async function render() {
 
 const brand = (sub) => h('div.brand', h('span.logo', { 'aria-hidden': 'true' }, 'ST'), h('div', h('strong', 'SundayTag'), h('small', sub)));
 const userMenu = () => h('div.user-menu',
+  h('span.version-tag', { title: 'SundayTag version' }, `v${ctx.version ?? ''}`),
   h('button.link-btn', { type: 'button', onclick: changePassword, title: 'Change password' }, ctx.user.name),
   h('button.btn.small', { type: 'button', onclick: logout }, 'Sign out'));
 
@@ -169,7 +170,8 @@ function renderLogin(message) {
   field('Email', email),
   field('Password', password),
   err,
-  h('button.btn.primary.block', { type: 'submit' }, 'Sign in'));
+  h('button.btn.primary.block', { type: 'submit' }, 'Sign in'),
+  h('p.muted.small.version', `Version ${ctx.version ?? ''}`));
   clear(appEl, h('div.login-wrap', form));
   email.focus();
 }
@@ -188,6 +190,7 @@ window.addEventListener('hashchange', render);
     const me = await get('/api/me');
     ctx.churchName = me.churchName;
     ctx.needsSetup = me.needsSetup;
+    ctx.version = me.version;
     ctx.user = me.user;
     if (ctx.user) await reloadBoot();
   } catch (err) {

@@ -423,3 +423,6 @@ body.has-action-bar main { padding-bottom: 8rem; }
 .checkout-mode .kid.on .kid-check { background: #6b3fa0; border-color: #6b3fa0; }
 .action-bar .go.out { background: #6b3fa0; border-color: #6b3fa0; }
 .no-tag-note { margin: .8rem 0 .2rem; }
+.version { text-align: center; margin: 0; }
+.version-tag { font-size: .75rem; opacity: .75; }
+@media (max-width: 560px) { .version-tag { display: none; } }

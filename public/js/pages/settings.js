@@ -1,9 +1,11 @@
 import { get, post, put } from '../api.js';
 import { h, clear, field, select, toast, showError, modal } from '../ui.js';
-import { renderLabel, renderPickupTag } from '../labels.js';
+import { renderLabel, renderPickupTag, printNow } from '../labels.js';
 
 const LABEL_PRESETS = [
   ['3.5', '1.125', 'Dymo 30252 address (3½ × 1⅛″)'],
+  ['3.5', '1.4', 'Dymo 30321 large address (3½ × 1.4″)'],
+  ['2.125', '1', 'Dymo 30336 multipurpose (2⅛ × 1″)'],
   ['2.25', '1.25', 'Dymo 30334 multipurpose (2¼ × 1¼″)'],
   ['4', '2', 'Dymo 30256 shipping / Brother 4 × 2″'],
   ['2.4', '1.1', 'Brother DK-1201 (2.4 × 1.1″)'],
@@ -28,11 +30,15 @@ export async function render(main, ctx) {
     onchange: () => { if (preset.value) { const [a, b] = preset.value.split('x'); w.value = a; hgt.value = b; drawPreview(); } },
   });
   const pickup = h('input', { type: 'checkbox', checked: s.pickupTags !== false });
+  const rotate = h('input', { type: 'checkbox', checked: !!s.labelRotate });
+  const sample = () => ({ attendanceId: 0, firstName: 'Olivia', lastName: 'Martinez', classroom: 'Preschool', serviceName: '9:00 Traditional', date: ctx.boot.today, allergyAlert: true, securityCode: pickup.checked ? 'K7M' : '' });
+  // Prints with the values on screen, before saving, so admins can try settings at the printer.
+  const testPrint = () => printNow([sample()], { widthIn: Number(w.value) || 3.5, heightIn: Number(hgt.value) || 1.125, rotate: rotate.checked });
   const preview = h('div.label-preview');
   const drawPreview = () => {
     const dims = { widthIn: Number(w.value) || 3.5, heightIn: Number(hgt.value) || 1.125 };
     clear(preview,
-      h('div.label-frame', renderLabel({ attendanceId: 0, firstName: 'Olivia', lastName: 'Martinez', classroom: 'Preschool', serviceName: '9:00 Traditional', date: ctx.boot.today, allergyAlert: true, securityCode: pickup.checked ? 'K7M' : '' }, dims)),
+      h('div.label-frame', renderLabel(sample(), dims)),
       h('div.label-frame', renderLabel({ attendanceId: 0, firstName: 'Christopher', lastName: 'Montgomery-Hale', classroom: 'Elementary K–2', serviceName: '11:00 Modern', date: ctx.boot.today, allergyAlert: false, securityCode: pickup.checked ? 'K7M' : '' }, dims)),
       pickup.checked ? h('div.label-frame', renderPickupTag({ securityCode: 'K7M', familyName: 'Martinez', names: ['Olivia', 'Christopher'], date: ctx.boot.today }, dims)) : null);
   };
@@ -46,7 +52,7 @@ export async function render(main, ctx) {
       await put('/api/settings', {
         churchName: churchName.value, timezone: tz.value.trim(), registrationFormUrl: formUrl.value.trim(),
         googleSheetId: sheetId.value.trim(), googleSheetTab: sheetTab.value.trim(),
-        labelWidthIn: Number(w.value), labelHeightIn: Number(hgt.value), pickupTags: pickup.checked,
+        labelWidthIn: Number(w.value), labelHeightIn: Number(hgt.value), labelRotate: rotate.checked, pickupTags: pickup.checked,
       });
       await ctx.reloadBoot();
       toast('Settings saved.', 'success');
@@ -73,7 +79,18 @@ export async function render(main, ctx) {
     h('section.card', h('h2', 'Name tag labels'),
       h('div.grid3', field('Preset', preset), field('Width (inches)', w), field('Height (inches)', hgt)),
       h('label.check', pickup, ' Print a parent pickup tag with a matching security code (checked at pickup)'),
-      h('p.muted', 'Preview (actual size on most screens):'), preview),
+      h('label.check', rotate, ' Turn labels on end when printing (try this if tags print sideways, tiny, cut off or across two labels — common with a Dymo LabelWriter on a Mac)'),
+      h('p.muted', 'Preview (actual size on most screens):'), preview,
+      h('div.btn-row', h('button.btn', { type: 'button', onclick: testPrint }, 'Print test label')),
+      h('details.printer-help',
+        h('summary', 'Setting up a Dymo LabelWriter 450 on a Mac'),
+        h('ol',
+          h('li', 'Install ', h('strong', 'DYMO Connect for Desktop'), ' (macOS) from dymo.com. It includes the LabelWriter driver. Then unplug the printer and plug it back in.'),
+          h('li', 'Check that it appears in ', h('strong', 'System Settings → Printers & Scanners'), '. If not, click Add Printer and choose the DYMO LabelWriter 450.'),
+          h('li', 'Use ', h('strong', 'Google Chrome'), ' at the desk. Safari ignores the label size SundayTag asks for.'),
+          h('li', 'Click ', h('strong', 'Print test label'), '. In Chrome’s print window: Destination ', h('strong', 'DYMO LabelWriter 450'), '; open ', h('strong', 'More settings'), ' and set Paper size to your labels (', h('strong', '30252 Address'), ' for 3½ × 1⅛″), Margins ', h('strong', 'None'), ', Scale ', h('strong', 'Default'), ', and turn off ', h('strong', 'Headers and footers'), '. Chrome remembers these for next time.'),
+          h('li', 'If the tag comes out sideways, very small, cut off or spread over two labels, tick ', h('strong', 'Turn labels on end'), ' above and print a test label again. Save settings when it looks right.'),
+          h('li', 'If nothing prints at all, open the printer’s queue in Printers & Scanners: a paused queue or a “label out” light (blinking blue) stops every job. Reload the labels so the first one sits at the slot.')))),
     h('div.form-foot', h('button.btn.primary', { type: 'button', onclick: saveGeneral }, 'Save settings')),
     h('section.card', h('div.section-head', h('h2', 'Services'), h('button.btn.small', { type: 'button', onclick: () => editService({}) }, '+ Add service')), services),
     h('section.card', h('div.section-head', h('h2', 'Classrooms / age groups'), h('button.btn.small', { type: 'button', onclick: () => editClassroom({}) }, '+ Add classroom')), classrooms),

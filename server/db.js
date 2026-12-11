@@ -179,6 +179,7 @@ const DEFAULT_SETTINGS = {
   google_sheet_tab: 'Form Responses 1',
   label_width_in: '3.5',
   label_height_in: '1.125',
+  label_rotate: '0', // '1' = print the label turned on end (Dymo LabelWriter on a Mac)
   import_mapping: JSON.stringify(DEFAULT_MAPPING),
 };
 

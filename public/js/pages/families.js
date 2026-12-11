@@ -1,12 +1,16 @@
 import { get, qs } from '../api.js';
 import { h, clear, debounce, fullName, allergyBadge, showError } from '../ui.js';
 
-export async function render(main) {
+export async function render(main, ctx) {
   const q = h('input.search-input', { type: 'search', placeholder: 'Search families by child, guardian or phone', 'aria-label': 'Search families' });
   const list = h('div');
   const count = h('span.muted');
   clear(main,
-    h('section.page-head', h('div', h('h1', 'Families'), count), h('a.btn.primary', { href: '#/staff/families/new' }, '+ New family')),
+    h('section.page-head', h('div', h('h1', 'Families'), count),
+      h('div.head-actions',
+        // Admin-only: the file includes phone numbers and allergy details.
+        ctx?.user?.role === 'admin' ? h('a.btn', { href: '/api/export/families.csv', download: '', title: 'One row per child, with guardians and phones' }, 'Export CSV') : null,
+        h('a.btn.primary', { href: '#/staff/families/new' }, '+ New family'))),
     h('div.search-row', q),
     list);
 

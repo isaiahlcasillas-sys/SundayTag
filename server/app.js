@@ -7,6 +7,7 @@ import * as auth from './auth.js';
 import { getFamily, searchFamilies, listFamilies, saveFamily, updateChildQuick } from './families.js';
 import * as att from './attendance.js';
 import * as imp from './importer.js';
+import * as exp from './exports.js';
 import { googleStatus, fetchSheetValues, parseSpreadsheetId } from './google.js';
 import { HttpError, localDate, localTime, isValidTimeZone, isIsoDate, str } from './util.js';
 
@@ -119,7 +120,7 @@ export function createApp(db, { secureCookies = false, version = '' } = {}) {
       timezone: tz(),
       churchName: s.church_name,
       registrationFormUrl: s.registration_form_url,
-      label: { widthIn: Number(s.label_width_in) || 3.5, heightIn: Number(s.label_height_in) || 1.125 },
+      label: { widthIn: Number(s.label_width_in) || 3.5, heightIn: Number(s.label_height_in) || 1.125, rotate: s.label_rotate === '1' },
       pickupTags: s.pickup_tags !== '0',
       services,
       allServices: servicesList(true),
@@ -203,14 +204,19 @@ export function createApp(db, { secureCookies = false, version = '' } = {}) {
   });
 
   route('GET', '/api/attendance', 'staff', ({ query }) => att.searchAttendance(db, query));
-  route('GET', '/api/attendance/export.csv', 'staff', ({ query, res }) => {
-    const { rows } = att.searchAttendance(db, { ...query, limit: 5000 });
-    const esc = (v) => { const s = String(v ?? ''); return /[",\n]/.test(s) || /^[=+\-@]/.test(s) ? `"${s.replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"` : s; };
-    const lines = [['Date', 'Service', 'Classroom', 'First name', 'Last name', 'Checked in at (UTC)', 'Source', 'Note'].join(',')];
-    for (const r of rows) lines.push([r.date, r.serviceName, r.classroomName ?? '', r.firstName, r.lastName, r.checkedInAt, r.source, r.note].map(esc).join(','));
-    res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="attendance.csv"', 'cache-control': 'no-store' });
-    res.end(lines.join('\r\n'));
-    return undefined;
+  // CSV exports for spreadsheets. Attendance and headcounts: any signed-in staff.
+  // The family list holds phone numbers and allergy details, so only admins can download it.
+  const sendCsv = (res, name, body) => {
+    res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' });
+    res.end(body);
+  };
+  const stamp = () => today();
+  route('GET', '/api/attendance/export.csv', 'staff', ({ query, res }) => sendCsv(res, `attendance-${stamp()}.csv`, exp.attendanceCsv(db, query, tz())));
+  route('GET', '/api/export/attendance.csv', 'staff', ({ query, res }) => sendCsv(res, `attendance-${stamp()}.csv`, exp.attendanceCsv(db, query, tz())));
+  route('GET', '/api/export/headcounts.csv', 'staff', ({ query, res }) => sendCsv(res, `headcounts-${stamp()}.csv`, exp.headcountCsv(db, query)));
+  route('GET', '/api/export/families.csv', 'admin', ({ res, user }) => {
+    audit(db, user.id, 'export', 'families', null, {});
+    sendCsv(res, `families-${stamp()}.csv`, exp.familiesCsv(db, today()));
   });
   route('GET', '/api/attendance/:id', 'staff', ({ params }) => {
     const a = att.getAttendance(db, params.id);
@@ -299,7 +305,7 @@ export function createApp(db, { secureCookies = false, version = '' } = {}) {
     return {
       churchName: s.church_name, timezone: s.timezone, registrationFormUrl: s.registration_form_url,
       googleSheetId: s.google_sheet_id, googleSheetTab: s.google_sheet_tab,
-      labelWidthIn: Number(s.label_width_in), labelHeightIn: Number(s.label_height_in),
+      labelWidthIn: Number(s.label_width_in), labelHeightIn: Number(s.label_height_in), labelRotate: s.label_rotate === '1',
       pickupTags: s.pickup_tags !== '0',
       google: googleStatus(),
       services: servicesList(true), classrooms: classroomsList(true),
@@ -324,6 +330,7 @@ export function createApp(db, { secureCookies = false, version = '' } = {}) {
       updates.google_sheet_id = id;
     }
     if ('pickupTags' in body) updates.pickup_tags = body.pickupTags ? '1' : '0';
+    if ('labelRotate' in body) updates.label_rotate = body.labelRotate ? '1' : '0';
     if ('googleSheetTab' in body) updates.google_sheet_tab = str(body.googleSheetTab, 100);
     for (const [k, key, min, max] of [['labelWidthIn', 'label_width_in', 1, 8.5], ['labelHeightIn', 'label_height_in', 0.5, 11]]) {
       if (k in body) {

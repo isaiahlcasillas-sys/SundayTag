@@ -76,7 +76,14 @@ export function client(base) {
     const data = await res.json().catch(() => null);
     return { status: res.status, data };
   };
+  // Raw download (CSV files): status, headers and body text.
+  const download = async (url) => {
+    const res = await fetch(base + url, { headers: { cookie } });
+    const bytes = Buffer.from(await res.arrayBuffer());
+    return { status: res.status, headers: res.headers, bytes, text: bytes.toString('utf8') };
+  };
   return {
+    download,
     get: (u) => call('GET', u), post: (u, b = {}) => call('POST', u, b), put: (u, b = {}) => call('PUT', u, b),
     patch: (u, b = {}) => call('PATCH', u, b), del: (u) => call('DELETE', u),
     login: (email = 'admin@example.org', password = 'test-password-123') => call('POST', '/api/login', { email, password }),

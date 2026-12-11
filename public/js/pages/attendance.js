@@ -20,11 +20,13 @@ export async function render(main, ctx) {
   const room = select([{ value: '', label: 'All classrooms' }, ...boot.allClassrooms.map((r) => ({ value: r.id, label: r.name })), { value: 'none', label: 'Unassigned' }], f.classroomId);
   const child = h('input', { type: 'search', placeholder: 'Child name', value: f.child });
   const out = h('div');
-  const exportLink = h('a.btn', { download: 'attendance.csv' }, 'Export CSV');
+  // Downloads use the same filters as the lookup. Both open in Excel, Numbers or Google Sheets, ready to sort.
+  const exportLink = h('a.btn', { download: '', title: 'One row per child per service' }, 'Export attendance CSV');
+  const headcountLink = h('a.btn', { download: '', title: 'One row per service with a column per classroom' }, 'Export headcounts CSV');
 
   const form = h('form.filters.card', { onsubmit: (e) => { e.preventDefault(); load(); } },
     field('From', from), field('To', to), field('Service', svc), field('Classroom', room), field('Child', child),
-    h('div.filter-actions', h('button.btn.primary', { type: 'submit' }, 'Look up'), exportLink));
+    h('div.filter-actions', h('button.btn.primary', { type: 'submit' }, 'Look up'), exportLink, headcountLink));
 
   clear(main,
     h('section.page-head', h('div', h('h1', 'Attendance history'), h('p.muted', 'Look up attendance by date, service, classroom or child.')),
@@ -36,7 +38,8 @@ export async function render(main, ctx) {
 
   async function load() {
     const params = { from: from.value, to: to.value, serviceId: svc.value, classroomId: room.value, child: child.value.trim() };
-    exportLink.href = `/api/attendance/export.csv${qs(params)}`;
+    exportLink.href = `/api/export/attendance.csv${qs(params)}`;
+    headcountLink.href = `/api/export/headcounts.csv${qs({ from: params.from, to: params.to, serviceId: params.serviceId })}`;
     history.replaceState(null, '', `#/staff/attendance${qs(params)}`);
     try {
       const d = await get(`/api/attendance${qs(params)}`);

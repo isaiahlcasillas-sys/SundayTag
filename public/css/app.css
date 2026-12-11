@@ -211,8 +211,8 @@ label.radio.block:has(input:checked) { border-color: var(--primary); background:
 .table tr.clickable { cursor: pointer; }
 .table tr.clickable:hover td { background: #f8fafc; }
 .child-line { margin-bottom: .2rem; }
-.filters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) auto; gap: .6rem; align-items: end; }
-.filter-actions { display: flex; gap: .4rem; }
+.filters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .6rem; align-items: end; }
+.filter-actions { display: flex; gap: .4rem; flex-wrap: wrap; grid-column: 1 / -1; }
 @media (max-width: 900px) { .filters { grid-template-columns: 1fr 1fr; } .filter-actions { grid-column: 1 / -1; } }
 .stats { display: flex; gap: .8rem; flex-wrap: wrap; }
 .stat { flex: 1 1 150px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: .9rem 1rem; display: flex; flex-direction: column; gap: .3rem; }
@@ -289,8 +289,10 @@ dl.raw dd { margin: 0; }
   body.printing-labels > *:not(#print-root) { display: none !important; }
   body.printing-labels #print-root { display: block; }
   body.printing-labels { background: #fff; margin: 0; }
-  #print-root .label { page-break-after: always; break-after: page; }
-  #print-root .label:last-child { page-break-after: auto; break-after: auto; }
+  html:has(body.printing-labels) { margin: 0; padding: 0; background: #fff; }
+  body.printing-labels { padding: 0 !important; min-height: 0 !important; }
+  #print-root .label-page { position: relative; overflow: hidden; margin: 0; page-break-after: always; break-after: page; page-break-inside: avoid; }
+  #print-root .label-page:last-child { page-break-after: auto; break-after: auto; }
 }
 
 /* =========================================================
@@ -426,3 +428,10 @@ body.has-action-bar main { padding-bottom: 8rem; }
 .version { text-align: center; margin: 0; }
 .version-tag { font-size: .75rem; opacity: .75; }
 @media (max-width: 560px) { .version-tag { display: none; } }
+
+/* ---------- printer setup help (Settings) ---------- */
+.btn-row { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .8rem; }
+.printer-help { margin-top: 1rem; background: #f6f8fb; border-radius: 10px; padding: .6rem .9rem; }
+.printer-help summary { cursor: pointer; font-weight: 700; }
+.printer-help ol { margin: .6rem 0 .2rem 1.2rem; padding: 0; line-height: 1.5; }
+.printer-help li { margin-bottom: .35rem; }

@@ -56,19 +56,36 @@ export function pickupTagsFor(labels) {
 export const renderAny = (item, dims) => (item.pickup ? renderPickupTag(item, dims) : renderLabel(item, dims));
 
 let pageStyle;
-function setPageSize({ widthIn, heightIn }) {
+function setPageSize({ widthIn, heightIn, rotate }) {
   if (!pageStyle) {
     pageStyle = document.createElement('style');
     pageStyle.id = 'label-page-size';
     document.head.append(pageStyle);
   }
-  pageStyle.textContent = `@page { size: ${widthIn}in ${heightIn}in; margin: 0; }`;
+  // Rotated mode: the page is the label stood on end (portrait), the way Dymo's Mac driver defines its labels.
+  const [pw, ph] = rotate ? [heightIn, widthIn] : [widthIn, heightIn];
+  pageStyle.textContent = `@page { size: ${pw}in ${ph}in; margin: 0; }`;
+}
+
+/** One printed page: exactly the page size, clipped, so a label can never spill onto a second page. */
+function printPage(item, dims) {
+  const { widthIn, heightIn, rotate } = dims;
+  const label = renderAny(item, dims);
+  if (rotate) {
+    // Turn the label a quarter turn clockwise to fill the portrait page.
+    label.style.position = 'absolute';
+    label.style.top = '0';
+    label.style.left = '0';
+    label.style.transformOrigin = 'top left';
+    label.style.transform = `translateX(${heightIn}in) rotate(90deg)`;
+  }
+  return h('div.label-page', { style: { width: `${rotate ? heightIn : widthIn}in`, height: `${rotate ? widthIn : heightIn}in` } }, label);
 }
 
 /** Print through the browser's print dialog, one label per page. */
 export function printNow(labels, dims) {
   const root = document.getElementById('print-root');
-  clear(root, labels.map((l) => renderAny(l, dims)));
+  clear(root, labels.map((l) => printPage(l, dims)));
   setPageSize(dims);
   document.body.classList.add('printing-labels');
   try {
@@ -90,7 +107,7 @@ export function previewAndPrint(labels, dims, kind = 'initial', { title } = {}) 
       title: title ?? (kind === 'reprint' ? 'Reprint name tag' : `Print ${labels.length} name tag${labels.length === 1 ? '' : 's'}`),
       wide: true,
       body: h('div',
-        h('p.muted', `Label size ${dims.widthIn}″ × ${dims.heightIn}″. In the print dialog choose the label printer, margins “None” and scale 100%.`),
+        h('p.muted', `Label size ${dims.widthIn}″ × ${dims.heightIn}″. In the print dialog choose the label printer, the matching paper size, margins “None” and scale 100%.`),
         h('div.label-preview', labels.map((l) => h('div.label-frame', renderAny(l, dims))))),
       actions: [
         { label: kind === 'reprint' ? 'Cancel' : 'Skip printing', onClick: () => {} },

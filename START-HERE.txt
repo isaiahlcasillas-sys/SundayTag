@@ -72,4 +72,21 @@ d) PICKUP: at the top of the desk screen, switch to "Check out". Type the
   type  shell:startup  and press Enter, then put a shortcut to
   "Start SundayTag (Windows).bat" in the folder that opens.
 - Printing: in the print dialog choose the label printer, margins "None",
-  scale 100%. Do one test print before the first Sunday.
+  scale 100%. Do one test print before the first Sunday: Staff area >
+  Settings > Name tag labels > Print test label.
+- Dymo LabelWriter 450 on a Mac:
+  1. Install "DYMO Connect for Desktop" for macOS from dymo.com, then
+     unplug the printer and plug it back in.
+  2. Use Google Chrome (Safari ignores the label size).
+  3. Print a test label. In Chrome's print window pick the DYMO printer,
+     open "More settings" and set Paper size "30252 Address",
+     Margins "None", Scale "Default", Headers and footers off.
+  4. If the tag comes out sideways, tiny, cut off or over two labels,
+     tick "Turn labels on end" in Settings, print a test label again,
+     then click Save settings.
+- Spreadsheets: Staff area > Attendance has "Export attendance CSV"
+  (one row per child per service) and "Export headcounts CSV" (one row
+  per service, a column per classroom), using the dates and filters you
+  chose. Admins also get "Export CSV" on the Families page: one row per
+  child with guardians, phones and allergies, so keep that file private.
+  The files open in Excel, Numbers or Google Sheets, ready to sort.

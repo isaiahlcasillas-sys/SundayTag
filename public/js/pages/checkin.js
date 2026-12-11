@@ -3,7 +3,7 @@
 // Check out: type the code from the parent's pickup tag → Check Out.
 import { get, post, patch, del, qs } from '../api.js';
 import { h, clear, debounce, fmtDate, fmtTime, fullName, allergyBadge, modal, field, select, toast, showError, confirmDialog } from '../ui.js';
-import { renderAny, printNow, pickupTagsFor } from '../labels.js';
+import { renderAny, printNow, pickupTagsFor, printTarget, setPrintTarget, sendToStation, watchJob } from '../labels.js';
 
 const SERVICE_KEY = 'sundaytag.service';
 const MODE_KEY = 'sundaytag.mode';
@@ -36,6 +36,25 @@ export async function render(main, ctx) {
       h('span.svc-change', 'Change')),
     h('button.btn.big.new-family', { type: 'button', onclick: () => newFamily() }, '+ New family'));
   const modeBar = h('div.mode-switch', { role: 'tablist', 'aria-label': 'Desk mode' });
+  // Where this device's tags print: here, or at the print station (the computer with the label printer).
+  let station = boot.printStation ?? { online: false };
+  const printerBtn = h('button.print-target', { type: 'button', onclick: () => choosePrinter() });
+  const drawPrinter = () => {
+    const atStation = printTarget(boot) === 'station';
+    printerBtn.classList.toggle('station', atStation);
+    printerBtn.classList.toggle('offline', atStation && !station.online);
+    printerBtn.title = atStation ? (station.online ? 'Tags print at the print station (connected)' : 'Tags print at the print station — not connected') : 'Tags print from this device';
+    printerBtn.setAttribute('aria-label', `Printer: ${printerBtn.title}`);
+    clear(printerBtn,
+      h('span.pt-small', 'Tags print'),
+      h('strong.pt-where', atStation ? [h('span.pt-dot', { 'aria-hidden': 'true' }), 'At station'] : 'On this device'));
+  };
+  const refreshStation = async () => {
+    try { station = await get('/api/print-station/status'); } catch { /* keep the last known state */ }
+    drawPrinter();
+  };
+  const stationTimer = setInterval(refreshStation, 10_000);
+  drawPrinter();
   const outBar = h('div.desk-bar.out-bar', { hidden: true },
     h('div.svc-pill.out-pill', h('span.svc-label', 'Checking out'), h('strong.svc-name', 'Pickup'), h('span.svc-meta.out-meta')));
   const searchInput = h('input.search-input', {
@@ -53,7 +72,7 @@ export async function render(main, ctx) {
     ? h('a.reg-link-small', { href: boot.registrationFormUrl, target: '_blank', rel: 'noopener' }, 'Registration form ↗')
     : null;
 
-  clear(main, h('div.desk-sticky', modeBar, deskBar, outBar, h('div.search-row', searchInput, regLink)), results, actionBar);
+  clear(main, h('div.desk-sticky', h('div.desk-row', modeBar, printerBtn), deskBar, outBar, h('div.search-row', searchInput, regLink)), results, actionBar);
 
   // ---------- mode: check in / check out ----------
   function drawMode() {
@@ -269,11 +288,18 @@ export async function render(main, ctx) {
       const fresh = new Set(r.results.filter((x) => !x.alreadyCheckedIn).map((x) => x.attendanceId));
       const labels = r.labels.filter((l) => fresh.has(l.attendanceId));
       const already = r.labels.filter((l) => !fresh.has(l.attendanceId));
+      let jobId = null;
       if (labels.length) {
-        printNow([...labels, ...pickupFor(labels)], dims);
-        post('/api/labels/printed', { attendanceIds: labels.map((l) => l.attendanceId), kind: 'initial' }).catch(showError);
+        if (printTarget(boot) === 'station') {
+          // The print station prints the tags and records the print.
+          const q = await sendToStation({ attendanceIds: labels.map((l) => l.attendanceId), pickup: 'with', kind: 'initial' }).catch((err) => { showError(err); return null; });
+          jobId = q?.job.id ?? null;
+        } else {
+          printNow([...labels, ...pickupFor(labels)], dims);
+          post('/api/labels/printed', { attendanceIds: labels.map((l) => l.attendanceId), kind: 'initial' }).catch(showError);
+        }
       }
-      state.confirmation = { family: fam, labels, already };
+      state.confirmation = { family: fam, labels, already, jobId };
       state.sel = { familyId: null, ids: new Set() };
       drawConfirmation();
       refreshCounts();
@@ -288,15 +314,18 @@ export async function render(main, ctx) {
   // ---------- confirmation ----------
   function drawConfirmation() {
     if (state.confirmation.out) { drawOutConfirmation(); return; }
-    const { family, labels, already } = state.confirmation;
+    const { family, labels, already, jobId } = state.confirmation;
     const all = [...labels, ...already];
     const names = (ls) => ls.map((l) => l.firstName).join(' & ');
+    const jobEl = h('p.job-status');
+    if (jobId) watchJob(jobId, jobEl);
     clear(results, h('section.card.confirm', { role: 'status' },
       h('div.confirm-head',
         h('span.confirm-check', { 'aria-hidden': 'true' }, '✓'),
         h('div',
           h('h2', labels.length ? `${names(labels)} checked in` : 'Already checked in'),
-          h('p.muted', `${family.familyName} family · ${service()?.name ?? ''}${labels.length ? ` · ${labels.length} tag${labels.length === 1 ? '' : 's'} sent to printer` : ''}`),
+          h('p.muted', `${family.familyName} family · ${service()?.name ?? ''}${labels.length ? ` · ${labels.length} tag${labels.length === 1 ? '' : 's'} sent to ${jobId ? 'the print station' : 'printer'}` : ''}`),
+          jobId ? jobEl : null,
           already.length ? h('p.warn', `${names(already)} ${already.length === 1 ? 'was' : 'were'} already checked in for this service — no new tag printed. Use Reprint if needed.`) : null)),
       h('div.confirm-labels',
         all.map((l) => h('div.confirm-label',
@@ -323,6 +352,11 @@ export async function render(main, ctx) {
 
   async function reprint(ids, { withPickup = false, pickupOnly = false } = {}) {
     try {
+      if (printTarget(boot) === 'station') {
+        const { station: st } = await sendToStation({ attendanceIds: ids, pickup: pickupOnly ? 'only' : withPickup ? 'with' : 'none', kind: 'reprint' });
+        if (st.online) toast('Reprint sent to the print station.', 'success');
+        return;
+      }
       const { labels } = await get(`/api/labels${qs({ ids: ids.join(',') })}`);
       if (pickupOnly) {
         printNow(pickupFor(labels), dims);
@@ -348,6 +382,25 @@ export async function render(main, ctx) {
     } catch (err) {
       showError(err);
     }
+  }
+
+  // ---------- printer ----------
+  async function choosePrinter() {
+    await refreshStation();
+    const pick = (v) => { setPrintTarget(v); m.close(); drawPrinter(); toast(v === 'station' ? 'Tags will print at the print station.' : 'Tags will print from this device.', 'success'); };
+    const cur = printTarget(boot);
+    const m = modal({
+      title: 'Where should name tags print?',
+      body: h('div.service-choice',
+        h(`button.service-btn${cur === 'station' ? '.on' : ''}`, { type: 'button', onclick: () => pick('station') },
+          h('span.service-btn-name', 'At the print station'),
+          station.online ? h('span.badge.ok', 'Connected') : h('span.badge.unknown', 'Not connected'),
+          h('span.muted', 'For phones and iPads. Tags print on the computer that has the label printer and the Print station page open.')),
+        h(`button.service-btn${cur === 'here' ? '.on' : ''}`, { type: 'button', onclick: () => pick('here') },
+          h('span.service-btn-name', 'On this device'),
+          h('span.muted', 'Use this on the computer with the label printer plugged in, or an iPad with an AirPrint label printer.'))),
+      actions: [{ label: 'Cancel' }],
+    });
   }
 
   // ---------- new family (one tap from the desk) ----------
@@ -589,7 +642,7 @@ export async function render(main, ctx) {
   if (!state.serviceId && state.mode === 'in') chooseService(); else searchInput.focus();
   search();
   const timer = setInterval(refreshCounts, 15000);
-  return () => { clearInterval(timer); document.body.classList.remove('has-action-bar'); };
+  return () => { clearInterval(timer); clearInterval(stationTimer); document.body.classList.remove('has-action-bar'); };
 }
 
 function ageOn(birth, today) {

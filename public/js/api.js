@@ -8,8 +8,8 @@ export class ApiError extends Error {
 let onUnauthorized = () => {};
 export function setUnauthorizedHandler(fn) { onUnauthorized = fn; }
 
-export async function api(method, url, body) {
-  const opts = { method, headers: { 'x-sundaytag': '1' }, credentials: 'same-origin' };
+export async function api(method, url, body, { signal } = {}) {
+  const opts = { method, headers: { 'x-sundaytag': '1' }, credentials: 'same-origin', signal };
   if (body !== undefined) {
     opts.headers['content-type'] = 'application/json';
     opts.body = JSON.stringify(body);
@@ -27,7 +27,7 @@ export async function api(method, url, body) {
 }
 
 export const get = (url) => api('GET', url);
-export const post = (url, body = {}) => api('POST', url, body);
+export const post = (url, body = {}, opts) => api('POST', url, body, opts);
 export const put = (url, body = {}) => api('PUT', url, body);
 export const patch = (url, body = {}) => api('PATCH', url, body);
 export const del = (url) => api('DELETE', url);

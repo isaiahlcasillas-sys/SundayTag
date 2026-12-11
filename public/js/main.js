@@ -7,6 +7,7 @@ import * as families from './pages/families.js';
 import * as family from './pages/family.js';
 import * as importPage from './pages/import.js';
 import * as settings from './pages/settings.js';
+import * as station from './pages/station.js';
 
 export const ctx = { user: null, boot: null, reloadBoot };
 
@@ -20,6 +21,7 @@ async function reloadBoot() {
 
 const ROUTES = [
   { re: /^\/checkin$/, page: checkin, area: 'desk' },
+  { re: /^\/print-station$/, page: station, area: 'station' },
   { re: /^\/staff\/roster$/, page: roster, nav: 'roster' },
   { re: /^\/staff\/attendance$/, page: attendance, nav: 'attendance' },
   { re: /^\/staff\/families$/, page: families, nav: 'families' },
@@ -57,7 +59,7 @@ async function render() {
   const params = path.match(r.re).slice(1);
   const main = h(`main#main${r.area === 'desk' ? '.desk' : ''}`, { tabindex: '-1' });
   document.body.classList.toggle('desk-mode', r.area === 'desk');
-  clear(appEl, r.area === 'desk' ? deskHeader() : staffHeader(r.nav), main);
+  clear(appEl, r.area === 'desk' ? deskHeader() : r.area === 'station' ? stationHeader() : staffHeader(r.nav), main);
   try {
     cleanup = (await r.page.render(main, { ...ctx, params, query })) ?? null;
   } catch (err) {
@@ -78,6 +80,15 @@ function deskHeader() {
     brand(ctx.boot?.churchName ?? ''),
     h('div.spacer'),
     h('a.btn.small.staff-link', { href: '#/staff/roster' }, 'Staff area'),
+    userMenu());
+}
+
+/** Print station: the computer with the label printer. */
+function stationHeader() {
+  return h('header.topbar.station-top',
+    h('a.btn.small.desk-link', { href: '#/checkin' }, '← Check-in desk'),
+    brand('Print station'),
+    h('div.spacer'),
     userMenu());
 }
 

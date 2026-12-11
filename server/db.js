@@ -150,6 +150,22 @@ const MIGRATIONS = [
   CREATE INDEX attendance_code ON attendance(service_date, security_code);
   INSERT OR IGNORE INTO settings (key, value) VALUES ('pickup_tags', '1');
   `,
+  // 3: print station queue (phones and tablets send tags to the computer with the label printer)
+  `
+  CREATE TABLE print_jobs (
+    id             INTEGER PRIMARY KEY,
+    created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    created_by     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    kind           TEXT NOT NULL CHECK (kind IN ('initial', 'reprint', 'test')),
+    attendance_ids TEXT NOT NULL DEFAULT '[]',   -- JSON array; tag prints are recorded against these
+    items_json     TEXT NOT NULL,                -- label-safe tag data only (no phones, no allergy details)
+    summary        TEXT NOT NULL DEFAULT '',
+    status         TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'sent', 'cancelled', 'expired')),
+    sent_at        TEXT,
+    station        TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX print_jobs_status ON print_jobs(status, id);
+  `,
 ];
 
 export const DEFAULT_MAPPING = {

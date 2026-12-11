@@ -55,6 +55,15 @@ Printing uses the browser's print dialog. Each tag is one page sized to the labe
 
 **Dymo LabelWriter 450 on a Mac:** install DYMO Connect for Desktop (it includes the driver) and print from Chrome, not Safari. In Chrome's print dialog, under More settings, set the paper size to the label (for example *30252 Address*), margins *None* and scale *Default*. If tags print sideways, tiny, cut off or across two labels, turn on **Turn labels on end when printing** in Settings: SundayTag then prints a portrait page (1⅛″ × 3½″) with the tag rotated, which is how Dymo's Mac driver defines its labels.
 
+### Print station (phones and iPads print on the church computer's printer)
+
+Phones and iPads usually can't print to a USB label printer. Instead, the computer with the printer opens the **Print station** page (`/#/print-station`); devices queue their tags on the server and the station prints them. `Start Print Station (Windows).bat` / `(Mac).command` open that page in a separate Chrome (or Edge) profile with `--kiosk-printing`, so tags go straight to the computer's **default printer** with no print window. Make the label printer the default and set its paper size in the printer's preferences.
+
+- Each device chooses **Tags print: At station / On this device** (button next to Check in / Check out). Until a device chooses, it uses the station whenever one has been running in the last 6 hours.
+- The station long-polls the server, so tags print within a second even when its window is in the background. A job is handed to one station only, and a print is recorded against each check-in as it's handed over.
+- Devices show "✓ Printed at the print station", or warn when the station isn't connected; jobs then wait in the queue. Jobs waiting more than 2 hours are dropped, so nothing prints a week late.
+- Print jobs hold only label-safe data (names, classroom, date, pickup code, the allergy-alert flag). All print endpoints require sign-in.
+
 ## Tests
 
 ```bash

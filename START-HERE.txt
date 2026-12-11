@@ -53,6 +53,25 @@ d) PICKUP: at the top of the desk screen, switch to "Check out". Type the
    "Check Out". If the parent lost the tag, search by name instead: you'll
    be asked who is picking up. Check their ID first.
 
+e) PRINTING FROM PHONES AND iPADS (print station): plug the label printer
+   into the church computer, then double-click
+      "Start Print Station (Windows).bat"   (or the Mac version)
+   AFTER SundayTag is running. A Chrome window opens on the Print station
+   page; sign in once and leave it open. Tags checked in on any phone or
+   iPad now print on the church computer's printer, without a print
+   window. Phones and iPads switch to "Tags print: At station" by
+   themselves (the button next to Check in / Check out lets you change it).
+
+   One-time printer setup on Windows:
+   - Settings > Bluetooth & devices > Printers & scanners: turn OFF
+     "Let Windows manage my default printer".
+   - Click the DYMO LabelWriter 450 > "Set as default".
+   - Printing preferences > Advanced > Paper size: "30252 Address"
+     (or whatever labels you use).
+   - On the Print station page, click "Print test label".
+   - If the tag prints sideways or tiny, tick "Turn labels on end" in
+     Staff area > Settings and Save.
+
 
 3. GOOD TO KNOW
 ---------------

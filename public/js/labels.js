@@ -1,5 +1,5 @@
 import { h, clear, modal, fmtDate, toast, showError } from './ui.js';
-import { post } from './api.js';
+import { get, post } from './api.js';
 
 /**
  * One name tag. Only label-safe data: name, classroom, service/date and an allergy alert flag.
@@ -129,4 +129,51 @@ export function previewAndPrint(labels, dims, kind = 'initial', { title } = {}) 
       onClose: () => resolve(printed),
     });
   });
+}
+
+// ---------- where this device prints: here, or at the print station ----------
+const TARGET_KEY = 'sundaytag.printTarget';
+
+/**
+ * 'station' sends tags to the computer running the Print station page; 'here' prints from this device.
+ * A device that hasn't chosen uses the print station whenever one has been running in the last few hours.
+ */
+export function printTarget(boot) {
+  const v = localStorage.getItem(TARGET_KEY);
+  if (v === 'here' || v === 'station') return v;
+  return boot?.printStation?.recentlyActive ? 'station' : 'here';
+}
+export function setPrintTarget(v) { localStorage.setItem(TARGET_KEY, v); }
+
+/**
+ * Queue tags at the print station. pickup: 'with' | 'none' | 'only'.
+ * Returns { job, station }; warns when the station isn't connected (the tags wait in the queue).
+ */
+export async function sendToStation({ attendanceIds, pickup = 'with', kind = 'initial' }) {
+  const r = await post('/api/print-jobs', { attendanceIds, pickup, kind });
+  if (!r.station.online) toast('The print station isn’t connected. The tags will print as soon as it’s back.', 'warn');
+  return r;
+}
+
+/** Show a queued job's progress in el: waiting → printed. Stops after a minute or when el leaves the page. */
+export function watchJob(jobId, el) {
+  const started = Date.now();
+  const show = (job, station) => {
+    el.className = `job-status ${job.status}`;
+    el.textContent = job.status === 'sent' ? '✓ Printed at the print station'
+      : job.status === 'queued' ? (station.online ? 'Sending to the print station…' : 'Waiting for the print station to connect…')
+        : job.status === 'cancelled' ? 'Print cancelled' : 'Not printed (waited too long)';
+    return job.status !== 'queued';
+  };
+  const tick = async () => {
+    if (!el.isConnected || Date.now() - started > 60_000) return;
+    try {
+      const { job, station } = await get(`/api/print-jobs/${jobId}`);
+      if (show(job, station)) return;
+    } catch { /* keep trying */ }
+    setTimeout(tick, 1000);
+  };
+  el.textContent = 'Sending to the print station…';
+  el.className = 'job-status queued';
+  setTimeout(tick, 300);
 }

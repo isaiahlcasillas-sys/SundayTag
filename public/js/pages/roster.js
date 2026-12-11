@@ -1,6 +1,6 @@
 import { get, del, qs } from '../api.js';
 import { h, clear, fmtDate, fmtTime, allergyBadge, toast, showError, confirmDialog } from '../ui.js';
-import { previewAndPrint } from '../labels.js';
+import { previewAndPrint, printTarget, sendToStation } from '../labels.js';
 import { editAttendanceModal } from './attendance.js';
 
 export async function render(main, ctx) {
@@ -78,8 +78,13 @@ export async function render(main, ctx) {
 
   async function reprint(r) {
     try {
-      const { labels } = await get(`/api/labels${qs({ ids: r.id })}`);
-      await previewAndPrint(labels, boot.label, 'reprint');
+      if (printTarget(boot) === 'station') {
+        const { station } = await sendToStation({ attendanceIds: [r.id], pickup: 'none', kind: 'reprint' });
+        if (station.online) toast(`Reprint of ${r.firstName}’s tag sent to the print station.`, 'success');
+      } else {
+        const { labels } = await get(`/api/labels${qs({ ids: r.id })}`);
+        await previewAndPrint(labels, boot.label, 'reprint');
+      }
       load();
     } catch (err) {
       showError(err);

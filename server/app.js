@@ -8,6 +8,7 @@ import { getFamily, searchFamilies, listFamilies, saveFamily, updateChildQuick }
 import * as att from './attendance.js';
 import * as imp from './importer.js';
 import * as exp from './exports.js';
+import * as pj from './printjobs.js';
 import { googleStatus, fetchSheetValues, parseSpreadsheetId } from './google.js';
 import { HttpError, localDate, localTime, isValidTimeZone, isIsoDate, str } from './util.js';
 
@@ -122,6 +123,7 @@ export function createApp(db, { secureCookies = false, version = '' } = {}) {
       registrationFormUrl: s.registration_form_url,
       label: { widthIn: Number(s.label_width_in) || 3.5, heightIn: Number(s.label_height_in) || 1.125, rotate: s.label_rotate === '1' },
       pickupTags: s.pickup_tags !== '0',
+      printStation: pj.stationStatus(db),
       services,
       allServices: servicesList(true),
       suggestedServiceId: suggestedService(services),
@@ -246,6 +248,34 @@ export function createApp(db, { secureCookies = false, version = '' } = {}) {
   route('POST', '/api/labels/printed', 'staff', ({ body, user }) => ({
     recorded: att.recordPrints(db, (body.attendanceIds ?? []).slice(0, 50), body.kind, user.id),
   }));
+
+  // ---------- print station ----------
+  // Phones and tablets queue tags; the computer with the label printer runs the Print station page.
+  const labelDims = () => { const s = settings(); return { widthIn: Number(s.label_width_in) || 3.5, heightIn: Number(s.label_height_in) || 1.125, rotate: s.label_rotate === '1' }; };
+  route('GET', '/api/print-station/status', 'staff', () => pj.stationStatus(db));
+  // Long poll: with wait, the request is held up to 20 s until a job arrives, so tags print at once
+  // even when the station's browser window is in the background (where timers slow down).
+  route('POST', '/api/print-station/poll', 'staff', async ({ body, res }) => {
+    let job = pj.claimNext(db, body.name);
+    if (!job && body.wait) {
+      let gone = false;
+      res.on('close', () => { gone = true; });
+      await pj.waitForJob(body.name, 20_000);
+      // Never hand a job to a station that has gone away: it would be marked printed but never print.
+      if (gone || res.destroyed) return undefined;
+      job = pj.claimNext(db, body.name);
+    }
+    return { job, label: labelDims() };
+  });
+  route('GET', '/api/print-jobs', 'staff', ({ query }) => ({ jobs: pj.recentJobs(db, query.limit), station: pj.stationStatus(db) }));
+  route('POST', '/api/print-jobs', 'staff', ({ body, user }) => ({
+    job: pj.createJob(db, { attendanceIds: body.attendanceIds, pickup: body.pickup, kind: body.kind, userId: user.id, tagLabel, pickupEnabled: settings().pickup_tags !== '0' }),
+    station: pj.stationStatus(db),
+  }));
+  route('POST', '/api/print-jobs/test', 'staff', ({ user }) => ({ job: pj.createTestJob(db, { userId: user.id, today: today() }), station: pj.stationStatus(db) }));
+  route('GET', '/api/print-jobs/:id', 'staff', ({ params }) => ({ job: pj.getJob(db, params.id), station: pj.stationStatus(db) }));
+  route('POST', '/api/print-jobs/:id/again', 'staff', ({ params, user }) => ({ job: pj.againJob(db, params.id, user.id) }));
+  route('POST', '/api/print-jobs/:id/cancel', 'staff', ({ params }) => ({ job: pj.cancelJob(db, params.id) }));
 
   // ---------- Google Form import ----------
   route('GET', '/api/import/status', 'staff', () => {

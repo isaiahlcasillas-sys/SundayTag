@@ -224,3 +224,55 @@ async function sessionCookie() {
   });
   return r.headers.get('set-cookie').split(';')[0];
 }
+
+test('no printer here: a late family at the kids building is checked in with a handwritten code', async () => {
+  const late = await newFamily('Haddad', ['Layla', 'Omar']);
+  const jobsBefore = (await api.get('/api/print-jobs?limit=100')).data.jobs.length;
+  const browser = await chromium.launch();
+  try {
+    const phoneCtx = await browser.newContext({ ...devices['iPhone 13'] });
+    const phone = await phoneCtx.newPage();
+    phone.setDefaultTimeout(8000);
+    phone.on('pageerror', (e) => console.error('phone pageerror:', e.message));
+    await phone.addInitScript(PRINT_STUB);
+    await phone.goto(app.base);
+    await signIn(phone);
+    await phone.getByRole('dialog', { name: 'Which service are you checking in?' }).getByRole('button', { name: new RegExp(svc.name) }).click();
+
+    // The kids-building phone is set once to "No printer here".
+    await phone.locator('button.print-target').click();
+    await phone.getByRole('dialog', { name: 'Where should name tags print?' }).getByRole('button', { name: /No printer here/ }).click();
+    assert.match(await phone.locator('button.print-target').textContent(), /No printer/);
+
+    await phone.getByRole('searchbox', { name: 'Search families' }).fill('Haddad');
+    const card = phone.locator('.family-card', { hasText: 'Haddad' });
+    for (const k of late.children) await card.getByRole('button', { name: new RegExp(k.firstName) }).click();
+    await phone.getByRole('button', { name: 'Check In, no tags (2)' }).click();
+
+    // The screen shows the pickup code and what to write on each sticker.
+    await phone.getByRole('heading', { name: 'Layla & Omar checked in' }).waitFor();
+    const code = (await phone.locator('.hand-code-value').textContent()).trim();
+    assert.match(code, /^[A-Z0-9]{3}$/);
+    assert.equal(await phone.locator('.hand-kid').count(), 2);
+    assert.match(await phone.locator('.hand-kid', { hasText: 'Layla' }).textContent(), /ALLERGY ALERT/);
+    assert.ok(!/555-0199|Tree nuts/.test(await phone.locator('.confirm').textContent()), 'no phone or allergy details on the screen for the parent');
+    await phone.screenshot({ path: path.join(import.meta.dirname, '..', 'docs', 'screenshots', '13-no-printer-checkin.png') });
+
+    // Nothing printed anywhere, and no print job queued.
+    assert.equal(await phone.evaluate(() => window.__prints.length), 0);
+    assert.equal((await api.get('/api/print-jobs?limit=100')).data.jobs.length, jobsBefore);
+
+    // Counted in the headcount, flagged in the roster, and pickup with the handwritten code works.
+    const roster = (await api.get(`/api/roster?serviceId=${svc.id}`)).data;
+    const rows = roster.rows.filter((r) => r.lastName === 'Haddad');
+    assert.equal(rows.length, 2);
+    assert.deepEqual(rows.map((r) => r.printCount), [0, 0]);
+    const found = (await api.get(`/api/pickup?code=${code}`)).data;
+    assert.deepEqual(found.rows.map((r) => r.firstName).sort(), ['Layla', 'Omar']);
+    const out = await api.post('/api/checkouts', { attendanceIds: rows.map((r) => r.id), code });
+    assert.equal(out.status, 200);
+    await phoneCtx.close();
+  } finally {
+    await browser.close();
+  }
+});

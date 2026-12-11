@@ -68,7 +68,8 @@ export async function render(main, ctx) {
               ? h(`span.badge.${r.checkoutMethod === 'code' ? 'ok' : 'unknown'}`, `Picked up ${fmtTime(r.checkedOutAt, boot.timezone)}${r.checkoutMethod === 'code' ? ' · code' : ` · no tag: ${r.pickedUpBy}`}`)
               : h('span.badge.room', 'In room'),
             r.source === 'manual' ? h('span.badge', 'Added by staff') : null,
-            h('span.muted', `· ${r.printCount} tag${r.printCount === 1 ? '' : 's'} printed`))),
+            r.printCount ? h('span.muted', `· ${r.printCount} tag${r.printCount === 1 ? '' : 's'} printed`)
+              : h('span.badge.unknown', { title: 'Checked in without a printed tag (written by hand, or the print never happened)' }, 'No tag printed'))),
         h('div.r-guardians', r.guardians.map((g) => h('div', `${g.name}: `, g.phone ? h('a', { href: `tel:${g.phone}` }, g.phone) : 'no phone'))),
         h('div.r-actions',
           h('button.btn.small', { type: 'button', onclick: () => reprint(r) }, 'Reprint'),

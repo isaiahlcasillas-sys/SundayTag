@@ -72,6 +72,17 @@ e) PRINTING FROM PHONES AND iPADS (print station): plug the label printer
    - If the tag prints sideways or tiny, tick "Turn labels on end" in
      Staff area > Settings and Save.
 
+f) LATE FAMILIES AT THE KIDS BUILDING (no printer there): on the phone or
+   iPad used in the kids building, tap the "Tags print" button once and
+   choose "No printer here". Check kids in as usual and tap
+   "Check In, no tags". The screen shows the family's 3-letter PICKUP CODE
+   in large letters and each child's name and classroom. Write a sticker
+   for each child (name + code, and ALLERGY ALERT if shown) and give the
+   parent the same code on a slip, or let them photograph the screen.
+   Pickup works exactly as usual with that code. These children show
+   "No tag printed" on the Roster; use Reprint there if you want real tags.
+   Keep a few blank stickers, a slip pad and a marker in the kids building.
+
 
 3. GOOD TO KNOW
 ---------------

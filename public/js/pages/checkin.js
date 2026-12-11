@@ -40,14 +40,17 @@ export async function render(main, ctx) {
   let station = boot.printStation ?? { online: false };
   const printerBtn = h('button.print-target', { type: 'button', onclick: () => choosePrinter() });
   const drawPrinter = () => {
-    const atStation = printTarget(boot) === 'station';
+    const target = printTarget(boot);
+    const atStation = target === 'station';
     printerBtn.classList.toggle('station', atStation);
     printerBtn.classList.toggle('offline', atStation && !station.online);
-    printerBtn.title = atStation ? (station.online ? 'Tags print at the print station (connected)' : 'Tags print at the print station — not connected') : 'Tags print from this device';
+    printerBtn.classList.toggle('no-printer', target === 'none');
+    printerBtn.title = atStation ? (station.online ? 'Tags print at the print station (connected)' : 'Tags print at the print station — not connected')
+      : target === 'none' ? 'No printer here: write tags by hand' : 'Tags print from this device';
     printerBtn.setAttribute('aria-label', `Printer: ${printerBtn.title}`);
     clear(printerBtn,
       h('span.pt-small', 'Tags print'),
-      h('strong.pt-where', atStation ? [h('span.pt-dot', { 'aria-hidden': 'true' }), 'At station'] : 'On this device'));
+      h('strong.pt-where', atStation ? [h('span.pt-dot', { 'aria-hidden': 'true' }), 'At station'] : target === 'none' ? 'No printer' : 'On this device'));
   };
   const refreshStation = async () => {
     try { station = await get('/api/print-station/status'); } catch { /* keep the last known state */ }
@@ -276,7 +279,8 @@ export async function render(main, ctx) {
       h('button.btn.primary.big.go', {
         type: 'button', disabled: state.busy,
         onclick: () => checkInAndPrint(fam, kids),
-      }, state.busy ? 'Printing…' : `Check In & Print (${kids.length})`));
+      }, state.busy ? (printTarget(boot) === 'none' ? 'Checking in…' : 'Printing…')
+        : printTarget(boot) === 'none' ? `Check In, no tags (${kids.length})` : `Check In & Print (${kids.length})`));
   }
 
   async function checkInAndPrint(fam, kids) {
@@ -289,7 +293,8 @@ export async function render(main, ctx) {
       const labels = r.labels.filter((l) => fresh.has(l.attendanceId));
       const already = r.labels.filter((l) => !fresh.has(l.attendanceId));
       let jobId = null;
-      if (labels.length) {
+      const handwritten = printTarget(boot) === 'none';
+      if (labels.length && !handwritten) {
         if (printTarget(boot) === 'station') {
           // The print station prints the tags and records the print.
           const q = await sendToStation({ attendanceIds: labels.map((l) => l.attendanceId), pickup: 'with', kind: 'initial' }).catch((err) => { showError(err); return null; });
@@ -299,7 +304,7 @@ export async function render(main, ctx) {
           post('/api/labels/printed', { attendanceIds: labels.map((l) => l.attendanceId), kind: 'initial' }).catch(showError);
         }
       }
-      state.confirmation = { family: fam, labels, already, jobId };
+      state.confirmation = { family: fam, labels, already, jobId, handwritten };
       state.sel = { familyId: null, ids: new Set() };
       drawConfirmation();
       refreshCounts();
@@ -314,6 +319,7 @@ export async function render(main, ctx) {
   // ---------- confirmation ----------
   function drawConfirmation() {
     if (state.confirmation.out) { drawOutConfirmation(); return; }
+    if (state.confirmation.handwritten) { drawHandwrittenConfirmation(); return; }
     const { family, labels, already, jobId } = state.confirmation;
     const all = [...labels, ...already];
     const names = (ls) => ls.map((l) => l.firstName).join(' & ');
@@ -336,6 +342,37 @@ export async function render(main, ctx) {
           h('button.btn.reprint', { type: 'button', onclick: () => reprint(all.map((l) => l.attendanceId), { pickupOnly: true }) }, 'Reprint pickup tag')))),
       h('div.confirm-actions',
         all.length > 1 || pickupFor(all).length ? h('button.btn', { type: 'button', onclick: () => reprint(all.map((l) => l.attendanceId), { withPickup: true }) }, 'Reprint all') : null,
+        labels.length ? h('button.btn.ghost', { type: 'button', onclick: () => undo(labels) }, 'Undo check-in') : null,
+        h('button.btn.primary.big.next', { type: 'button', onclick: nextFamily }, 'Next family'))));
+  }
+
+  /**
+   * No printer here (e.g. a late family at the kids building): show what to write on each sticker
+   * and the pickup code for the parent. Pickup works exactly as with printed tags.
+   */
+  function drawHandwrittenConfirmation() {
+    const { family, labels, already } = state.confirmation;
+    const all = [...labels, ...already];
+    const code = all.find((l) => l.securityCode)?.securityCode ?? '';
+    const names = (ls) => ls.map((l) => l.firstName).join(' & ');
+    clear(results, h('section.card.confirm.handwritten', { role: 'status' },
+      h('div.confirm-head',
+        h('span.confirm-check', { 'aria-hidden': 'true' }, '✓'),
+        h('div',
+          h('h2', labels.length ? `${names(labels)} checked in` : 'Already checked in'),
+          h('p.muted', `${family.familyName} family · ${service()?.name ?? ''} · no tags printed`),
+          already.length ? h('p.warn', `${names(already)} ${already.length === 1 ? 'was' : 'were'} already checked in for this service.`) : null)),
+      code ? h('div.hand-code',
+        h('span.hand-code-label', 'Pickup code'),
+        h('strong.hand-code-value', { 'aria-label': `Pickup code ${code.split('').join(' ')}` }, code),
+        h('span.hand-code-help', 'Write this code for the parent, or let them take a photo of this screen. They show it at pickup.')) : null,
+      h('h3.hand-title', 'Write a sticker for each child'),
+      h('ul.hand-list', all.map((l) => h('li.hand-kid',
+        h('strong.hand-name', `${l.firstName} ${l.lastName}`),
+        h('span', l.classroom || 'Classroom not set'),
+        l.allergyAlert ? h('span.badge.allergy', 'ALLERGY ALERT — write it on the sticker and tell the teacher') : null,
+        code ? h('span.hand-kid-code', code) : null))),
+      h('div.confirm-actions',
         labels.length ? h('button.btn.ghost', { type: 'button', onclick: () => undo(labels) }, 'Undo check-in') : null,
         h('button.btn.primary.big.next', { type: 'button', onclick: nextFamily }, 'Next family'))));
   }
@@ -387,7 +424,8 @@ export async function render(main, ctx) {
   // ---------- printer ----------
   async function choosePrinter() {
     await refreshStation();
-    const pick = (v) => { setPrintTarget(v); m.close(); drawPrinter(); toast(v === 'station' ? 'Tags will print at the print station.' : 'Tags will print from this device.', 'success'); };
+    const msg = { station: 'Tags will print at the print station.', here: 'Tags will print from this device.', none: 'No printer: check-ins show the pickup code to write on stickers.' };
+    const pick = (v) => { setPrintTarget(v); m.close(); drawPrinter(); drawActionBar(); toast(msg[v], 'success'); };
     const cur = printTarget(boot);
     const m = modal({
       title: 'Where should name tags print?',
@@ -398,7 +436,10 @@ export async function render(main, ctx) {
           h('span.muted', 'For phones and iPads. Tags print on the computer that has the label printer and the Print station page open.')),
         h(`button.service-btn${cur === 'here' ? '.on' : ''}`, { type: 'button', onclick: () => pick('here') },
           h('span.service-btn-name', 'On this device'),
-          h('span.muted', 'Use this on the computer with the label printer plugged in, or an iPad with an AirPrint label printer.'))),
+          h('span.muted', 'Use this on the computer with the label printer plugged in, or an iPad with an AirPrint label printer.')),
+        h(`button.service-btn${cur === 'none' ? '.on' : ''}`, { type: 'button', onclick: () => pick('none') },
+          h('span.service-btn-name', 'No printer here'),
+          h('span.muted', 'For late check-ins at the kids building. Kids are checked in as usual and the screen shows the pickup code to write on stickers by hand.'))),
       actions: [{ label: 'Cancel' }],
     });
   }

@@ -135,12 +135,14 @@ export function previewAndPrint(labels, dims, kind = 'initial', { title } = {}) 
 const TARGET_KEY = 'sundaytag.printTarget';
 
 /**
- * 'station' sends tags to the computer running the Print station page; 'here' prints from this device.
+ * 'station' sends tags to the computer running the Print station page; 'here' prints from this device;
+ * 'none' means no printer where this device is (e.g. a late check-in in the kids building): volunteers
+ * write the tags by hand from the pickup code shown on screen.
  * A device that hasn't chosen uses the print station whenever one has been running in the last few hours.
  */
 export function printTarget(boot) {
   const v = localStorage.getItem(TARGET_KEY);
-  if (v === 'here' || v === 'station') return v;
+  if (v === 'here' || v === 'station' || v === 'none') return v;
   return boot?.printStation?.recentlyActive ? 'station' : 'here';
 }
 export function setPrintTarget(v) { localStorage.setItem(TARGET_KEY, v); }

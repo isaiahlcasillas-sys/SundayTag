@@ -469,3 +469,15 @@ body.has-action-bar main { padding-bottom: 8rem; }
 .station-hero p { margin: .2rem 0 0; color: var(--ink); }
 .station-stats { display: flex; gap: 1.5rem; flex-wrap: wrap; margin: .4rem 0 1rem; }
 .station-jobs td { vertical-align: middle; }
+
+/* ---------- no printer here: tags written by hand ---------- */
+.print-target.no-printer { border-color: var(--accent, #6b3fa0); }
+.hand-code { display: flex; flex-direction: column; align-items: center; gap: .2rem; margin: 1rem 0; padding: 1rem; border: 3px solid var(--ink); border-radius: 14px; text-align: center; }
+.hand-code-label { font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-size: .85rem; }
+.hand-code-value { font-size: 4.5rem; line-height: 1; font-weight: 900; letter-spacing: .12em; font-family: "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif; }
+.hand-code-help { color: var(--muted); max-width: 32rem; }
+.hand-title { margin: .6rem 0 .4rem; font-size: 1.05rem; }
+.hand-list { list-style: none; margin: 0 0 .8rem; padding: 0; display: grid; gap: .5rem; }
+.hand-kid { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; padding: .7rem .9rem; border: 1.5px dashed var(--line); border-radius: 10px; }
+.hand-name { font-size: 1.25rem; }
+.hand-kid-code { margin-left: auto; background: #000; color: #fff; font-weight: 900; padding: .1rem .5rem; border-radius: 6px; letter-spacing: .06em; }

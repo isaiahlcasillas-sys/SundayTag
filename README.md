@@ -64,6 +64,10 @@ Phones and iPads usually can't print to a USB label printer. Instead, the comput
 - Devices show "✓ Printed at the print station", or warn when the station isn't connected; jobs then wait in the queue. Jobs waiting more than 2 hours are dropped, so nothing prints a week late.
 - Print jobs hold only label-safe data (names, classroom, date, pickup code, the allergy-alert flag). All print endpoints require sign-in.
 
+### No printer here (late check-ins away from the printer)
+
+A device set to **Tags print: No printer** checks kids in as usual (**Check In, no tags**) and then shows the family's pickup code in large letters with each child's name, classroom and allergy alert, for volunteers to write stickers by hand. Nothing is printed or queued; the roster marks those children **No tag printed** so real tags can be reprinted later. Pickup by code works the same.
+
 ## Tests
 
 ```bash

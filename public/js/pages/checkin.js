@@ -447,7 +447,27 @@ export async function render(main, ctx) {
   // ---------- new family (one tap from the desk) ----------
   function newFamily() {
     const last = h('input', { type: 'text', placeholder: 'e.g. Garcia', autocomplete: 'off', 'aria-label': 'Family last name' });
-    const g = { first: h('input', { type: 'text', 'aria-label': 'Parent first name' }), last: h('input', { type: 'text', 'aria-label': 'Parent last name' }), phone: h('input', { type: 'tel', placeholder: '(512) 555-0100', 'aria-label': 'Parent phone' }) };
+    // Parents/guardians: one row to start, "+ Another parent/guardian" adds more.
+    const guardiansEl = h('div.stack');
+    const guardians = [];
+    const addGuardian = () => {
+      const n = guardians.length + 1;
+      const g = {
+        first: h('input', { type: 'text', 'aria-label': `Parent ${n} first name` }),
+        last: h('input', { type: 'text', placeholder: 'Same as family', 'aria-label': `Parent ${n} last name` }),
+        phone: h('input', { type: 'tel', placeholder: '(512) 555-0100', 'aria-label': `Parent ${n} phone` }),
+      };
+      g.row = h('div.row-card.guardian-row',
+        h('div.grid3', field('Parent/guardian first name', g.first), field('Last name', g.last), field('Phone', g.phone)),
+        n > 1 ? h('button.btn.small.ghost.remove-row', {
+          type: 'button', 'aria-label': `Remove parent ${n}`,
+          onclick: () => { guardians.splice(guardians.indexOf(g), 1); g.row.remove(); },
+        }, 'Remove') : null);
+      guardians.push(g);
+      guardiansEl.append(g.row);
+      if (n > 1) g.first.focus();
+    };
+    addGuardian();
     if (/^[a-z' -]+$/i.test(state.query)) last.value = state.query.split(/\s+/).pop().replace(/^./, (x) => x.toUpperCase());
     const kidsEl = h('div.stack');
     const kids = [];
@@ -474,7 +494,9 @@ export async function render(main, ctx) {
       wide: true,
       body: h('div.form',
         boot.registrationFormUrl ? h('p.muted.small', 'Quick add for today. Families can also fill out the ', h('a', { href: boot.registrationFormUrl, target: '_blank', rel: 'noopener' }, 'registration form ↗'), ' later.') : null,
-        h('div.grid4', field('Family last name', last), field('Parent first name', g.first), field('Parent last name', g.last), field('Phone', g.phone)),
+        field('Family last name', last),
+        h('h4', 'Parents / guardians'), guardiansEl,
+        h('button.btn.small', { type: 'button', onclick: addGuardian }, '+ Another parent/guardian'),
         h('h4', 'Children'), kidsEl,
         h('button.btn.small', { type: 'button', onclick: addKid }, '+ Another child')),
       actions: [
@@ -484,9 +506,12 @@ export async function render(main, ctx) {
           onClick: async () => {
             const fam = last.value.trim();
             if (kids.some((k) => k.first.value.trim() && !k.room.value)) throw new Error('Choose a classroom for each child.');
+            const filled = guardians.filter((g) => g.first.value.trim() || g.last.value.trim() || g.phone.value.trim());
+            if (filled.some((g) => !g.first.value.trim())) throw new Error('Enter a first name for each parent/guardian, or remove the empty one.');
+            if (!filled.length) throw new Error('Enter at least one parent or guardian.');
             const payload = {
               familyName: fam,
-              guardians: [{ firstName: g.first.value, lastName: g.last.value || fam, phone: g.phone.value }],
+              guardians: filled.map((g) => ({ firstName: g.first.value, lastName: g.last.value.trim() || fam, phone: g.phone.value })),
               children: kids.filter((k) => k.first.value.trim()).map((k) => ({ firstName: k.first.value, lastName: fam, birthdate: k.birth.value || null, classroomId: k.room.value, ...k.allergy.value() })),
             };
             const { id } = await post('/api/families', payload);

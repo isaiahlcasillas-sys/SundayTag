@@ -262,8 +262,16 @@ test('New family is one tap from the desk, then straight to Check In & Print', a
   await page.getByRole('button', { name: '+ New family' }).click();
   const dlg = page.getByRole('dialog', { name: 'New family' });
   await dlg.getByLabel('Family last name').fill('Okafor');
-  await dlg.getByLabel('Parent first name').fill('Grace');
-  await dlg.getByLabel('Parent phone').fill('512-555-0300');
+  await dlg.getByLabel('Parent 1 first name').fill('Grace');
+  await dlg.getByLabel('Parent 1 phone').fill('512-555-0300');
+  // "+ Another parent/guardian" adds a row; an extra row can be removed again.
+  await dlg.getByRole('button', { name: '+ Another parent/guardian' }).click();
+  await dlg.getByLabel('Parent 2 first name').fill('Samuel');
+  await dlg.getByLabel('Parent 2 phone').fill('512-555-0301');
+  await dlg.getByRole('button', { name: '+ Another parent/guardian' }).click();
+  assert.equal(await dlg.locator('.guardian-row').count(), 3);
+  await dlg.getByRole('button', { name: 'Remove parent 3' }).click();
+  assert.equal(await dlg.locator('.guardian-row').count(), 2);
   await dlg.getByLabel('Child first name').fill('Ada');
   await dlg.getByLabel('Birthdate').fill('2021-02-10');
   assert.equal(await dlg.getByLabel('Classroom').inputValue() !== '', true, 'classroom suggested from birthdate');
@@ -272,6 +280,8 @@ test('New family is one tap from the desk, then straight to Check In & Print', a
   await dlg.getByRole('button', { name: 'Save & select kids' }).click();
   await page.getByRole('button', { name: 'Check In & Print (1)' }).click();
   await page.locator('.confirm', { hasText: 'Ada checked in' }).waitFor();
+  const okafor = (await api.get('/api/families?q=Okafor')).data.families[0];
+  assert.deepEqual(okafor.guardians.map((g) => `${g.firstName} ${g.lastName} ${g.phone}`), ['Grace Okafor (512) 555-0300', 'Samuel Okafor (512) 555-0301']);
   const prints = await page.evaluate(() => window.__prints);
   assert.equal(prints.at(-1).labels.filter((l) => !l.pickup).length, 1);
   assert.equal(prints.at(-1).labels.filter((l) => l.pickup).length, 1);
@@ -288,6 +298,7 @@ test('New family is one tap from the desk, then straight to Check In & Print', a
   await page.getByRole('button', { name: /^Ada/ }).click();
   await page.getByRole('button', { name: 'Check Out (1)' }).click();
   const who = page.getByRole('dialog', { name: /who is picking up/ });
+  await who.getByRole('button', { name: /Samuel Okafor/ }).waitFor();
   await who.getByRole('button', { name: /Grace Okafor/ }).click();
   await page.locator('.confirm', { hasText: 'Ada checked out' }).waitFor();
   assert.match(await page.locator('.confirm').innerText(), /Released to Grace Okafor — no pickup tag/);

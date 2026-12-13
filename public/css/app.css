@@ -481,3 +481,7 @@ body.has-action-bar main { padding-bottom: 8rem; }
 .hand-kid { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; padding: .7rem .9rem; border: 1.5px dashed var(--line); border-radius: 10px; }
 .hand-name { font-size: 1.25rem; }
 .hand-kid-code { margin-left: auto; background: #000; color: #fff; font-weight: 900; padding: .1rem .5rem; border-radius: 6px; letter-spacing: .06em; }
+
+/* New family: removable extra guardian rows */
+.guardian-row { position: relative; }
+.guardian-row .remove-row { margin-top: .4rem; }
